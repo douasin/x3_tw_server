@@ -1,0 +1,11 @@
+# 執行時產生的資料：資料庫、書、封面、桌布、補充字型、字型的原始檔、自己的設定
+/data/
+/shelf/
+/covers/
+/wallpapers/
+/backups/
+/logs/
+/font_sources/
+/font_supplements/
+/.env
+__pycache__/

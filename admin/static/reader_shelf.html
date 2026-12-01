@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="小說">
+<meta name="theme-color" content="#f4ecd8">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="app_icon_192.png">
+<link rel="apple-touch-icon" href="app_icon_180.png">
+<title>書架</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 0.8rem; color: #222; background: #fafafa; }
+  h1 { font-size: 1.1rem; margin: 0.2rem 0 0.8rem; }
+  h2 { font-size: 0.95rem; margin: 1.2rem 0 0.5rem; color: #555; }
+  #message { color: #b00020; }
+  #note { color: #1b5e20; font-size: 0.9rem; margin: 0.4rem 0; }
+  #note:empty { display: none; }
+  #readingStats { margin-top: 1.4rem; }
+  #readingStats summary { font-size: 0.95rem; color: #555; }
+  .books { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.7rem; }
+  .book { display: flex; gap: 0.8rem; padding: 0.7rem; background: #fff; border: 1px solid #ddd; border-radius: 6px;
+          color: inherit; text-decoration: none; }
+  .book img, .book .nocover { width: 72px; height: 102px; flex: none; object-fit: cover; background: #e4e4e4; border-radius: 3px; }
+  .book .nocover { display: flex; align-items: center; justify-content: center; color: #888; font-size: 0.8rem; }
+  .book .body { min-width: 0; flex: 1; }
+  .book .title { font-weight: 600; overflow-wrap: anywhere; }
+  .book .line { font-size: 0.85rem; color: #555; margin-top: 0.2rem; overflow-wrap: anywhere; }
+  .bookItem { min-width: 0; }
+  .bookItem.unreadable .book { opacity: 0.45; }
+  .offline { font-size: 0.85rem; color: #555; margin-top: 0.3rem; }
+  .offline button { font: inherit; padding: 0.25rem 0.6rem; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #222; }
+  .offline button:disabled { color: #999; }
+  .offline .summary { display: flex; align-items: center; gap: 0.6rem; }
+  .offline .volumes { margin-top: 0.4rem; padding: 0.5rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+  .offline .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
+  .offline .volume { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0; border-top: 1px solid #eee; }
+  .offline .volume .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .offline .volume .state { color: #777; white-space: nowrap; }
+</style>
+</head>
+<body>
+<h1 id="heading">書架</h1>
+<p id="message"></p>
+<p id="note"></p>
+<div id="shelf"></div>
+<details id="readingStats"><summary>我的閱讀統計</summary><div></div></details>
+
+<script src="reading_stats.js"></script>
+<script>
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function bookCard(book) {
+    const card = element("a", "book");
+    card.href = "?book=" + book.id;
+    if (book.hasCover) {
+      const cover = element("img");
+      cover.src = "cover/" + book.id + "/";
+      cover.alt = "";
+      cover.loading = "lazy";
+      card.append(cover);
+    } else {
+      card.append(element("div", "nocover", "無封面"));
+    }
+    const body = element("div", "body");
+    body.append(element("div", "title", book.title));
+    body.append(element("div", "line", book.sourceLabel + (book.author ? "｜" + book.author : "") + "｜" + book.volumeCount + " 冊"));
+    body.append(element("div", "line", book.lastReadAt
+      ? "讀到 " + book.lastReadVolumeTitle + "｜" + book.lastReadAt
+      : "還沒讀過"));
+    card.append(body);
+    return card;
+  }
+
+  // ---- 離線閱讀：把一冊的章節與插圖留在這台裝置的瀏覽器裡，只有這個網頁讀得到。
+  // 留下來的內容由 service worker（sw.js）在沒有網路時拿出來；名稱要和它裡面的一致。
+  const SCOPE = new URL("./", location.href).href;
+  const VOLUME_CACHE_PREFIX = "reader-volume:" + SCOPE + ":";
+  // 這台裝置下載了哪些冊：{冊的 id: {bookId, bytes, spineCount}}
+  const DOWNLOADS_KEY = "reader.downloads:" + SCOPE;
+  const offlineSupported = "serviceWorker" in navigator && "caches" in window;
+  // 第一次來的時候最多等 service worker 這麼久；等不到就照常顯示書架
+  const SERVICE_WORKER_WAIT_MS = 4000;
+  // 伺服器說的離線閱讀規則：limited（有沒有閱讀時間限制）、flightDays（今天與之後的飛機日）、timezone、
+  // downloadDaysAhead（飛機日的前幾天起可以下載）
+  let offlineRules = {limited: false, flightDays: [], timezone: null, downloadDaysAhead: 0};
+  // 現在可不可以下載、今天可不可以離線閱讀，照 offlineRules 算出來
+  let offlineAllowed = false;
+  let offlineReadableToday = false;
+  let downloads = {};
+  let downloading = false;
+
+  // 照伺服器的規則算出現在可不可以下載、今天可不可以離線閱讀，並在書架上方說明飛機日。
+  // 沒有限制的讀者兩樣都可以；有限制的讀者飛機日當天可以離線閱讀，還有飛機日沒過時可以先下載。
+  // service worker（sw.js）有同一個「今天可不可以離線閱讀」的判斷，兩邊要一致。
+  function applyOfflineRulesAndShowFlightDayNote(rules) {
+    offlineRules = rules;
+    const note = document.getElementById("note");
+    if (!rules.limited) {
+      offlineAllowed = true;
+      offlineReadableToday = true;
+      note.textContent = "";
+      return;
+    }
+    const today = new Intl.DateTimeFormat("en-CA", {timeZone: rules.timezone, year: "numeric", month: "2-digit", day: "2-digit"})
+      .format(new Date());
+    const coming = rules.flightDays.filter(day => day >= today);
+    // 今天往後 downloadDaysAhead 天是哪一天；日期字串當成 UTC 的日期來加，不受這台裝置的時區影響
+    const lastDownloadDay = new Date(Date.parse(today + "T00:00:00Z") + rules.downloadDaysAhead * 86400000).toISOString().slice(0, 10);
+    offlineAllowed = coming.some(day => day <= lastDownloadDay);
+    offlineReadableToday = coming.includes(today);
+    if (offlineReadableToday) note.textContent = "今天是飛機日：不受閱讀時間限制，沒有網路也可以讀下載好的書";
+    else if (offlineAllowed) note.textContent = "飛機日 " + coming[0] + "：當天沒有網路也可以讀，要讀的書請先下載好";
+    else if (coming.length) note.textContent = "飛機日 " + coming[0] + "：當天沒有網路也可以讀，前 " + rules.downloadDaysAhead + " 天起可以下載";
+    else note.textContent = "";
+  }
+
+  function sizeText(bytes) {
+    return bytes >= 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+
+  function storeDownloads() {
+    localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(downloads));
+  }
+
+  // 讀出下載記錄，並拿掉內容已經不在的（瀏覽器空間不足時會自己清掉）
+  async function loadDownloadsAndForgetMissing() {
+    try {
+      downloads = JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "{}");
+    } catch (error) {
+      downloads = {};
+    }
+    const cacheNames = new Set(await caches.keys());
+    for (const volumeId of Object.keys(downloads)) {
+      if (!cacheNames.has(VOLUME_CACHE_PREFIX + volumeId)) delete downloads[volumeId];
+    }
+    storeDownloads();
+  }
+
+  function downloadsOfBook(bookId) {
+    return Object.values(downloads).filter(download => download.bookId === bookId);
+  }
+
+  function downloadSummaryText(bookId) {
+    const ofBook = downloadsOfBook(bookId);
+    if (!ofBook.length) return "沒有下載";
+    return "已下載 " + ofBook.length + " 冊（" + sizeText(ofBook.reduce((sum, download) => sum + download.bytes, 0)) + "）";
+  }
+
+  // 下載一冊：每個 spine 項目的內文與裡面的插圖都留一份，全部留好才記成已下載；中途失敗就整冊不留
+  async function downloadVolumeAndRecordIt(bookId, volume, showProgress) {
+    const cacheName = VOLUME_CACHE_PREFIX + volume.id;
+    await caches.delete(cacheName);
+    delete downloads[volume.id];
+    storeDownloads();
+    const cache = await caches.open(cacheName);
+    let bytes = 0;
+    try {
+      for (let spine = 0; spine < volume.spineCount; spine += 1) {
+        showProgress(spine, volume.spineCount);
+        const url = "api/chapter/" + volume.id + "/" + spine + "/";
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const text = await response.text();
+        bytes += new Blob([text]).size;
+        await cache.put(url, new Response(text, {headers: {"Content-Type": "application/json; charset=utf-8"}}));
+        const page = new DOMParser().parseFromString(JSON.parse(text).html, "text/html");
+        for (const image of page.querySelectorAll("img[src]")) {
+          const source = image.getAttribute("src");
+          if (await cache.match(source)) continue;
+          const imageResponse = await fetch(source);
+          if (!imageResponse.ok) throw new Error("HTTP " + imageResponse.status);
+          const blob = await imageResponse.blob();
+          bytes += blob.size;
+          await cache.put(source, new Response(blob, {headers: {"Content-Type": blob.type}}));
+        }
+      }
+    } catch (error) {
+      await caches.delete(cacheName);
+      throw error;
+    }
+    downloads[volume.id] = {bookId: bookId, bytes: bytes, spineCount: volume.spineCount};
+    storeDownloads();
+  }
+
+  async function removeDownloadOfVolume(volumeId) {
+    await caches.delete(VOLUME_CACHE_PREFIX + volumeId);
+    delete downloads[volumeId];
+    storeDownloads();
+  }
+
+  // 一本書的離線那一列：摘要與一顆展開的鈕；展開後列出各冊，可以一冊一冊或全部下載、刪除
+  function offlineRow(book, item) {
+    const row = element("div", "offline");
+    const summary = element("div", "summary");
+    const summaryText = element("span", "", downloadSummaryText(book.id));
+    const toggle = element("button", "", "離線下載");
+    summary.append(summaryText, toggle);
+    const panel = element("div", "volumes");
+    panel.hidden = true;
+    row.append(summary, panel);
+
+    const showVolumes = volumes => {
+      const refresh = () => {
+        summaryText.textContent = downloadSummaryText(book.id);
+        item.classList.toggle("unreadable", isUnreadableNow(book.id));
+        showVolumes(volumes);
+      };
+      // 依序做一串工作，做的時候其它鈕都不能按；失敗就停下並說明
+      const runOneAtATime = async (targets, work) => {
+        if (downloading) return;
+        downloading = true;
+        refresh();
+        try {
+          for (const volume of targets) await work(volume);
+        } catch (error) {
+          document.getElementById("message").textContent = "下載沒有完成：" + error.message;
+        }
+        downloading = false;
+        refresh();
+      };
+      const download = volume => downloadVolumeAndRecordIt(book.id, volume, (done, total) => {
+        const state = panel.querySelector('[data-volume="' + volume.id + '"] .state');
+        if (state) state.textContent = "下載中 " + done + "/" + total;
+      });
+      const notCurrent = volumes.filter(volume => !downloads[volume.id] || downloads[volume.id].spineCount !== volume.spineCount);
+      const downloadAll = element("button", "", "下載全部（" + notCurrent.length + " 冊）");
+      const canDownload = offlineAllowed && navigator.onLine;
+      downloadAll.disabled = downloading || !canDownload || !notCurrent.length;
+      downloadAll.addEventListener("click", () => runOneAtATime(notCurrent, download));
+      const removeAll = element("button", "", "刪除全部");
+      removeAll.disabled = downloading || !downloadsOfBook(book.id).length;
+      removeAll.addEventListener("click", () => runOneAtATime(volumes.filter(volume => downloads[volume.id]),
+                                                               volume => removeDownloadOfVolume(volume.id)));
+      const actions = element("div", "actions");
+      actions.append(downloadAll, removeAll);
+      panel.replaceChildren(actions, ...volumes.map(volume => {
+        const downloaded = downloads[volume.id];
+        const outdated = downloaded && downloaded.spineCount !== volume.spineCount;
+        const line = element("div", "volume");
+        line.dataset.volume = volume.id;
+        const button = element("button", "", downloaded && !outdated ? "刪除" : "下載");
+        button.disabled = downloading || (!canDownload && !(downloaded && !outdated));
+        button.addEventListener("click", () => runOneAtATime([volume], downloaded && !outdated
+          ? target => removeDownloadOfVolume(target.id) : download));
+        line.append(element("span", "name", volume.title),
+                    element("span", "state", outdated ? "有更新" : downloaded ? sizeText(downloaded.bytes) : "未下載"), button);
+        return line;
+      }));
+    };
+
+    toggle.addEventListener("click", async () => {
+      if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+      }
+      try {
+        const response = await fetch("api/book/" + book.id + "/");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        showVolumes((await response.json()).volumes);
+        panel.hidden = false;
+        // 請瀏覽器不要在空間不足時自己清掉下載的書；瀏覽器可以不答應
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+      } catch (error) {
+        document.getElementById("message").textContent = "讀不到這本書的冊：" + error.message;
+      }
+    });
+    return row;
+  }
+
+  function bookItem(book) {
+    const item = element("div", "bookItem");
+    item.append(bookCard(book));
+    if (offlineSupported && (offlineAllowed || downloadsOfBook(book.id).length)) item.append(offlineRow(book, item));
+    item.classList.toggle("unreadable", isUnreadableNow(book.id));
+    return item;
+  }
+
+  // 沒有網路時，沒有下載的書讀不到；今天不能離線閱讀時每一本都讀不到
+  function isUnreadableNow(bookId) {
+    return !navigator.onLine && !(offlineReadableToday && downloadsOfBook(bookId).length);
+  }
+
+  function section(title, books) {
+    const grid = element("div", "books");
+    grid.append(...books.map(bookItem));
+    return [element("h2", "", title + "（" + books.length + " 本）"), grid];
+  }
+
+  async function showShelf() {
+    try {
+      if (offlineSupported) {
+        // 沒有網路時註冊會失敗；之前裝好的 service worker 照樣在運作，所以不當成錯誤
+        await navigator.serviceWorker.register("sw.js").catch(() => {});
+        // 第一次來的時候等 service worker 接手這一頁再往下，書架的資料才會經過它、留下一份給離線時用
+        if (!navigator.serviceWorker.controller && navigator.onLine) {
+          await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("controllerchange", resolve, {once: true});
+            setTimeout(resolve, SERVICE_WORKER_WAIT_MS);
+          });
+        }
+        // 離線時留下的閱讀位置與閱讀的時刻，趁現在補傳
+        navigator.serviceWorker.ready.then(registration => registration.active.postMessage("sendWhatWasKeptOffline"));
+        await loadDownloadsAndForgetMissing();
+      }
+      const response = await fetch("api/shelf/");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const shelf = await response.json();
+      applyOfflineRulesAndShowFlightDayNote(shelf.offline);
+      document.getElementById("heading").textContent = shelf.readerName + "的書架" + (navigator.onLine ? "" : "（離線）");
+      const readBooks = shelf.books.filter(book => book.lastReadAt);
+      const unreadBooks = shelf.books.filter(book => !book.lastReadAt);
+      document.getElementById("shelf").replaceChildren(
+        ...(readBooks.length ? section("最近閱讀", readBooks) : []),
+        ...(unreadBooks.length ? section("還沒讀過", unreadBooks) : []));
+      if (!shelf.books.length) document.getElementById("message").textContent = "書架上還沒有書";
+    } catch (error) {
+      document.getElementById("message").textContent = "讀取失敗：" + error;
+    }
+  }
+
+  // 閱讀統計展開時才去要；畫面在 reading_stats.js
+  const readingStats = document.getElementById("readingStats");
+  readingStats.addEventListener("toggle", async () => {
+    if (!readingStats.open) return;
+    const body = readingStats.lastElementChild;
+    try {
+      const response = await fetch("api/reading_time/");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      body.replaceChildren(readingStatsElement(await response.json()));
+    } catch (error) {
+      body.textContent = "讀不到閱讀統計（需要網路）";
+    }
+  });
+
+  showShelf();
+</script>
+</body>
+</html>

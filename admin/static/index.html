@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="書架">
+<meta name="theme-color" content="#263a52">
+<link rel="manifest" href="static/admin_app.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="static/admin_icon_192.png">
+<link rel="apple-touch-icon" href="static/admin_icon_180.png">
+<title>書架</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; color: #222; background: #fafafa; }
+  h1 { font-size: 1.2rem; margin: 0 0 0.8rem; }
+  h2 { font-size: 1rem; margin: 1.6rem 0 0.5rem; }
+  table { border-collapse: collapse; }
+  td, th { padding: 0.2rem 0.9rem 0.2rem 0; text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; color: #555; white-space: nowrap; }
+  input, select, button { font: inherit; padding: 0.3rem 0.5rem; }
+  button { cursor: pointer; }
+  #message { min-height: 1.4rem; margin: 0.4rem 0; }
+  #message.error { color: #b00020; }
+  .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .bar input[type=url] { flex: 1 1 16rem; min-width: 0; }
+  #books h3 { font-size: 0.95rem; margin: 1rem 0 0.4rem; }
+  .user { padding: 0.6rem; margin-top: 0.6rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+  .user.disabled { opacity: 0.6; }
+  .user .name { font-weight: 600; }
+  .user .bar { margin-top: 0.35rem; }
+  .user label { display: block; font-size: 0.9rem; margin-top: 0.2rem; }
+  .books { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.8rem; }
+  .book { display: flex; gap: 0.8rem; padding: 0.7rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+  .book img, .book .nocover { width: 84px; height: 118px; flex: none; object-fit: cover; background: #e4e4e4; border-radius: 3px; }
+  .book .nocover { display: flex; align-items: center; justify-content: center; color: #888; font-size: 0.8rem; }
+  .book .body { min-width: 0; flex: 1; }
+  .book .title { font-weight: 600; overflow-wrap: anywhere; }
+  .book .line { font-size: 0.85rem; color: #555; margin-top: 0.15rem; overflow-wrap: anywhere; }
+  .book .warn { color: #b00020; }
+  .book .bar { margin-top: 0.45rem; }
+  .small { font-size: 0.85rem; color: #555; overflow-wrap: anywhere; }
+  #wallpapers { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.8rem; margin-top: 0.6rem; }
+  .wallpaper { padding: 0.6rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+  .wallpaper img { width: 100%; height: auto; display: block; border: 1px solid #ccc; }
+  .wallpaper .bar { margin-top: 0.4rem; }
+  .wallpaper .handle { cursor: grab; touch-action: none; user-select: none; padding: 0.3rem 0; color: #666; text-align: center; }
+  .wallpaper.dragging { position: fixed; z-index: 10; margin: 0; pointer-events: none; opacity: 0.9; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+  .wallpaper.space { background: none; border: 2px dashed #999; }
+  .wallpaper.fixed { border-color: #263a52; border-width: 2px; }
+  #wallpaperLayout { margin-top: 0.8rem; padding: 0.6rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+  #wallpaperLayout .bar { margin-top: 0.45rem; }
+  #wallpaperLayout .name { min-width: 4.5rem; font-weight: bold; }
+  #wallpaperLayout .days label { margin-right: 0.35rem; white-space: nowrap; }
+  #wallpaperLayout.changed { border-color: #b26a00; }
+  #overlayPreview { padding: 0.6rem; border: 1px solid #999; border-radius: 6px; max-width: calc(100vw - 2rem); }
+  #overlayPreview canvas { display: block; max-width: 100%; max-height: calc(100vh - 8rem); width: auto; height: auto; border: 1px solid #ccc; }
+  /* 分頁：一次只顯示一區，這一排捲動時留在畫面頂端 */
+  #tabs { display: flex; gap: 0.4rem; position: sticky; top: 0; z-index: 5; margin: 0 -1rem 0.4rem; padding: 0.4rem 1rem;
+          background: #fafafa; border-bottom: 1px solid #ddd; }
+  #tabs button { padding: 0.4rem 1.4rem; border: 1px solid #bbb; border-radius: 6px; background: #fff; color: #222; }
+  #tabs button.active { background: #263a52; border-color: #263a52; color: #fff; }
+  section[data-tab] { display: none; }
+  body[data-tab=books] section[data-tab=books], body[data-tab=wallpapers] section[data-tab=wallpapers],
+  body[data-tab=reading] section[data-tab=reading],
+  body[data-tab=settings] section[data-tab=settings] { display: block; }
+  /* 匯入：拖入框、收下來等確認的檔、拖到上面時的樣子 */
+  .drop { padding: 1.2rem; border: 2px dashed #9ab; border-radius: 8px; background: #fff; text-align: center; }
+  .drop .pick { color: #06c; text-decoration: underline; cursor: pointer; }
+  .dragover { outline: 3px solid #263a52; outline-offset: 2px; background: #eef3f8; }
+  .staged { margin-top: 0.5rem; padding: 0.6rem; border: 1px solid #e0a800; border-radius: 6px; background: #fffbea; }
+  .staged input[type=text] { width: 16em; max-width: 100%; }
+  /* 只給窄螢幕用的東西，寬螢幕上不顯示 */
+  #bookFilter, .book .summary { display: none; }
+  .book[hidden] { display: none; }
+
+  /* ---- 窄螢幕（手機）：書與桌布先收起來、可以按的東西夠大。
+     寬螢幕不受這一段影響。 */
+  @media (max-width: 700px) {
+    body { margin: 0.6rem; }
+    h2 { margin-top: 1rem; }
+    input, select, button { min-height: 44px; font-size: 16px; }
+    input[type=checkbox] { min-height: 0; width: 22px; height: 22px; vertical-align: middle; }
+    input[type=file] { max-width: 100%; }
+    summary { padding: 0.85rem 0; }
+    .bar a { display: inline-block; padding: 0.75rem 0; }
+    /* 欄位多的表格比螢幕寬時自己左右捲，不把整頁撐寬 */
+    #devices, #system { display: block; overflow-x: auto; }
+    #tabs { gap: 0.3rem; margin: 0 -0.6rem 0.4rem; padding: 0.3rem 0.6rem; }
+    #tabs button { flex: 1; padding: 0; }
+
+    /* 書：一本一列，點一下才展開細節與操作 */
+    #bookFilter { display: block; width: 100%; box-sizing: border-box; }
+    .books { grid-template-columns: 1fr; gap: 0.4rem; }
+    .book { padding: 0.5rem; gap: 0.6rem; }
+    .book img, .book .nocover { width: 44px; height: 62px; }
+    .book .summary { display: block; }
+    .book.open .summary, .book:not(.open) .detail, .book:not(.open) .bar { display: none; }
+
+    /* 桌布：一排三張縮圖，點一下那張才放大並出現操作 */
+    #wallpapers { grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+    .wallpaper { padding: 0.3rem; }
+    .wallpaper .handle { padding: 0; min-height: 36px; line-height: 36px; }
+    .wallpaper .handle .words, .wallpaper:not(.open) .small, .wallpaper:not(.open) .bar { display: none; }
+    .wallpaper.open { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<h1>書架</h1>
+<div class="bar">
+  <label id="pinField" hidden>PIN <input id="pin" type="password" size="8" autocomplete="off"></label>
+</div>
+<p id="message"></p>
+<!-- 一次只顯示一區，用這一排切換 -->
+<nav id="tabs">
+  <button type="button" data-tab="books">書</button>
+  <button type="button" data-tab="wallpapers">桌布</button>
+  <button type="button" data-tab="reading">閱讀</button>
+  <button type="button" data-tab="settings">設定</button>
+</nav>
+
+<section data-tab="books">
+<h2>匯入書</h2>
+<div id="importDrop" class="drop">
+  把 .epub 或 .txt 檔拖到這裡（可以一次好幾個），或
+  <label class="pick">選檔案<input id="importFiles" type="file" accept=".epub,.txt" multiple hidden></label>
+  <div class="small">拖到這裡的每個檔是一本新書；要加成某本書的一冊，就拖到下面那本書上</div>
+</div>
+<div id="staged"></div>
+
+<h2>書</h2>
+<input id="bookFilter" type="search" autocomplete="off" placeholder="打幾個字找書">
+<div id="books"></div>
+</section>
+
+<section data-tab="wallpapers">
+<h2>桌布</h2>
+<form id="upload" class="bar">
+  <input id="image" type="file" accept="image/*" multiple required>
+  <select id="fit"><option value="crop">裁切填滿</option><option value="fit">完整顯示</option></select>
+  <label><input id="dither" type="checkbox" checked> 網點模擬深淺</label>
+  <button type="submit">上傳並轉檔</button>
+  <span id="screen" class="small"></span>
+</form>
+<div id="wallpaperLayout"></div>
+<div id="wallpapers"></div>
+<dialog id="overlayPreview">
+  <canvas></canvas>
+  <div class="bar"><span class="small">疊在畫面上的樣子：圖裡設成透明的深淺透出底下的字。點一下關閉</span></div>
+</dialog>
+</section>
+
+<section data-tab="settings">
+<h2>發票載具條碼</h2>
+<form id="carrier" class="bar">
+  <input id="carrierCode" type="text" size="10" maxlength="8" autocomplete="off" placeholder="/ABC1234">
+  <button type="submit">儲存</button>
+  <span class="small">電子發票的手機條碼；同步時傳到閱讀器，在閱讀器上按一下就能給店家掃。留空儲存是清掉</span>
+</form>
+</section>
+
+<section data-tab="reading">
+<h2>線上閱讀</h2>
+<div class="bar"><a href="reader/">我的書架</a></div>
+<details id="ownerReadingStats"><summary class="small">我的閱讀統計</summary><div></div></details>
+<form id="addUser" class="bar">
+  <input id="userName" type="text" size="14" maxlength="64" autocomplete="off" required placeholder="用戶的名字">
+  <button type="submit">建立用戶</button>
+  <span class="small">每位用戶有自己的連結與閱讀進度；預設看得到全部的書</span>
+</form>
+<div id="users"></div>
+<datalist id="timezones"></datalist>
+</section>
+
+<section data-tab="settings">
+<h2>裝置</h2>
+<table id="devices"></table>
+
+<h2>字型補充檔</h2>
+<div id="fontSupplements" class="small"></div>
+
+<h2>系統</h2>
+<table id="system"></table>
+</section>
+
+<script src="static/reading_stats.js"></script>
+<script>
+  const REFRESH_SECONDS = 30;
+  let refreshTimer = null;
+  const pinInput = document.getElementById("pin");
+  pinInput.value = sessionStorage.getItem("pin") || "";
+  pinInput.addEventListener("input", () => sessionStorage.setItem("pin", pinInput.value));
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // 畫面上那一行訊息是不是定時重抓失敗留下的；是的話下一次重抓成功就清掉。操作的結果訊息不清
+  let readFailureShown = false;
+
+  function showMessage(text, failed) {
+    const message = document.getElementById("message");
+    message.textContent = text;
+    message.className = failed ? "error" : "";
+    readFailureShown = false;
+  }
+
+  function megabytes(bytes) {
+    return (bytes / 1048576).toFixed(1) + " MB";
+  }
+
+  async function post(path, body, doneText) {
+    try {
+      const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                                          body: JSON.stringify({pin: pinInput.value, ...body})});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showMessage(result.error || ("失敗：HTTP " + response.status), true);
+        return null;
+      }
+      showMessage(doneText(result), false);
+      // 剛按過的鈕還留著焦點；放掉它，下面重畫時用戶區才會跟著更新
+      if (document.activeElement) document.activeElement.blur();
+      await refresh();
+      return result;
+    } catch (error) {
+      showMessage("送出失敗：" + error, true);
+      return null;
+    }
+  }
+
+  function button(text, onClick) {
+    const node = element("button", "", text);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  // ---- 窄螢幕用的狀態。頁面每隔一陣子整個重畫，展開著的東西要記著，重畫之後才不會自己收起來
+  const booksOpen = new Set();
+  const wallpapersOpen = new Set();
+  // 找書的字（小寫）；書名不含它的書不顯示。空的時候全部顯示
+  let bookFilterText = "";
+  const TAB_KEY = "admin.tab";
+  const DEFAULT_TAB = "books";
+
+  function showTab(name) {
+    document.body.dataset.tab = name;
+    for (const tabButton of document.getElementById("tabs").children) {
+      tabButton.classList.toggle("active", tabButton.dataset.tab === name);
+    }
+    localStorage.setItem(TAB_KEY, name);
+  }
+
+  for (const tabButton of document.getElementById("tabs").children) {
+    tabButton.addEventListener("click", () => {
+      showTab(tabButton.dataset.tab);
+      window.scrollTo(0, 0);
+    });
+  }
+  showTab(localStorage.getItem(TAB_KEY) || DEFAULT_TAB);
+
+  document.getElementById("bookFilter").addEventListener("input", event => {
+    bookFilterText = event.target.value.trim().toLowerCase();
+    for (const card of document.querySelectorAll("#books .book")) {
+      card.hidden = !card.querySelector(".title").textContent.toLowerCase().includes(bookFilterText);
+    }
+  });
+
+  // ---- 匯入：收下檔案 → 列出來讓人看書名、作者與章 → 確認才進書架
+
+  // 把一個檔交給伺服器收下。bookId 是那個檔被拖到哪一本書上，拖到匯入框時是 null；
+  // 伺服器只管收下，要成為哪本書的一冊由這一頁在確認時告訴它
+  const stagedTargetBook = new Map();
+
+  async function stageFile(file, book) {
+    try {
+      const response = await fetch("api/imports/upload/?name=" + encodeURIComponent(file.name),
+                                   {method: "POST", headers: {"X-Pin": pinInput.value}, body: file});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showMessage(file.name + "：" + (result.error || ("失敗：HTTP " + response.status)), true);
+        return;
+      }
+      if (book) stagedTargetBook.set(result.id, {id: book.id, title: book.title});
+      showMessage("收下 " + file.name + "，確認之後才會進書架", false);
+    } catch (error) {
+      showMessage(file.name + " 送出失敗：" + error, true);
+    }
+  }
+
+  async function stageFiles(files, book) {
+    for (const file of files) await stageFile(file, book);
+    await refresh();
+  }
+
+  function makeDropTarget(node, book) {
+    node.addEventListener("dragover", event => {
+      event.preventDefault();
+      node.classList.add("dragover");
+    });
+    node.addEventListener("dragleave", () => node.classList.remove("dragover"));
+    node.addEventListener("drop", event => {
+      event.preventDefault();
+      node.classList.remove("dragover");
+      stageFiles([...event.dataTransfer.files], book);
+    });
+  }
+
+  makeDropTarget(document.getElementById("importDrop"), null);
+  document.getElementById("importFiles").addEventListener("change", event => {
+    stageFiles([...event.target.files], null);
+    event.target.value = "";
+  });
+
+  // 一個收下來的檔：書名與作者可以改，章名列出前幾個
+  function stagedCard(staged) {
+    const card = element("div", "staged");
+    const target = stagedTargetBook.get(staged.id);
+    card.append(element("div", "small", staged.fileName + "｜" + megabytes(staged.sizeBytes)
+      + (staged.chapterCount === null ? "" : "｜切成 " + staged.chapterCount + " 章")));
+    if (staged.firstChapterTitles.length > 0) {
+      card.append(element("div", "small", "章名：" + staged.firstChapterTitles.join("、")
+        + (staged.chapterCount > staged.firstChapterTitles.length ? "…" : "")));
+    }
+    const bar = element("div", "bar");
+    const title = element("input");
+    const author = element("input");
+    if (target) {
+      bar.append(element("span", "", "加成《" + target.title + "》的一冊"));
+    } else {
+      title.type = "text";
+      title.value = staged.title;
+      title.placeholder = "書名";
+      title.maxLength = 120;
+      author.type = "text";
+      author.value = staged.author;
+      author.placeholder = "作者（可以不填）";
+      author.maxLength = 64;
+      bar.append(title, author);
+    }
+    bar.append(button("放進書架", async () => {
+      const added = await post("api/imports/" + staged.id + "/confirm/",
+        {title: title.value, author: author.value, bookId: target ? target.id : null}, result => "已放進書架：" + result.title);
+      if (added) stagedTargetBook.delete(staged.id);
+    }));
+    bar.append(button("取消", async () => {
+      const cancelled = await post("api/imports/" + staged.id + "/cancel/", {}, () => "已取消 " + staged.fileName);
+      if (cancelled) stagedTargetBook.delete(staged.id);
+    }));
+    card.append(bar);
+    if (!target) card.append(element("div", "small", "書名進了書架之後不能改：閱讀器上顯示的就是它"));
+    return card;
+  }
+
+  function bookCard(book) {
+    const card = element("div", "book");
+    makeDropTarget(card, book);
+    if (book.hasCover) {
+      const cover = element("img");
+      cover.src = "cover/" + book.id + "/";
+      cover.alt = "";
+      cover.loading = "lazy";
+      card.append(cover);
+    } else {
+      card.append(element("div", "nocover", "無封面"));
+    }
+    // 窄螢幕上卡片先收起來：只有書名、一行摘要與警示；點卡片（不是點裡面的操作）展開或收起。
+    // 標了 detail 的行與操作列收起來時不顯示；寬螢幕上這些全部照常顯示，沒有收起這回事
+    card.classList.toggle("open", booksOpen.has(book.id));
+    card.hidden = !book.title.toLowerCase().includes(bookFilterText);
+    card.addEventListener("click", event => {
+      if (event.target.closest("button, select, a, input")) return;
+      card.classList.toggle("open") ? booksOpen.add(book.id) : booksOpen.delete(book.id);
+    });
+    const body = element("div", "body");
+    body.append(element("div", "title", book.title));
+    body.append(element("div", "line summary", book.volumeCount + " 冊｜" + megabytes(book.sizeBytes)
+      + (book.author ? "｜" + book.author : "")));
+    body.append(element("div", "line detail", (book.author ? book.author + "｜" : "") + book.volumeCount + " 冊｜"
+      + megabytes(book.sizeBytes)));
+    if (book.volumeCount > 1) {
+      body.append(element("div", "line detail", book.volumes.map(volume => volume.title).join("、")));
+    }
+    body.append(element("div", "line detail", "最後更新 " + (book.lastChangedAt || "－")));
+    const reading = book.reading;
+    body.append(element("div", "line detail", reading
+      ? "讀到 " + reading.volumeTitle + " 第 " + reading.spineIndex + " 節｜" + reading.reportedAt
+      : "還沒有閱讀記錄"));
+    const bar = element("div", "bar");
+    bar.append(button("刪除", () => {
+      if (!confirm("刪掉《" + book.title + "》與它的 " + book.volumeCount + " 個檔？閱讀器下次同步時也會刪掉。")) return;
+      post("api/books/" + book.id + "/delete/", {}, () => "已刪除 " + book.title);
+    }));
+    body.append(bar);
+    card.append(body);
+    return card;
+  }
+
+  function bookGrid(books) {
+    const grid = element("div", "books");
+    grid.append(...books.map(bookCard));
+    return [element("h3", "", books.length + " 本"), grid];
+  }
+
+  // 展開著「看得到的書」的用戶；畫面重畫後照這份名單維持展開
+  const usersWithBooksOpen = new Set();
+  // 展開著「閱讀時間限制」的用戶
+  const usersWithLimitOpen = new Set();
+  // 展開著「閱讀統計」的用戶
+  const usersWithStatsOpen = new Set();
+
+  // 向 url 要閱讀時間摘要，畫進 target（static/reading_stats.js）
+  async function showReadingStatsIn(target, url) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      target.replaceChildren(readingStatsElement(await response.json()));
+    } catch (error) {
+      target.textContent = "讀不到閱讀統計：" + error.message;
+    }
+  }
+
+  // 一位用戶的閱讀統計，展開時才去要
+  function readingStatsDetails(user) {
+    const details = element("details");
+    const body = element("div");
+    details.append(element("summary", "small", "閱讀統計"), body);
+    details.addEventListener("toggle", () => {
+      if (details.open) {
+        usersWithStatsOpen.add(user.id);
+        showReadingStatsIn(body, "api/users/" + user.id + "/reading_time/");
+      } else {
+        usersWithStatsOpen.delete(user.id);
+      }
+    });
+    details.open = usersWithStatsOpen.has(user.id);
+    return details;
+  }
+
+  const ownerReadingStats = document.getElementById("ownerReadingStats");
+  ownerReadingStats.addEventListener("toggle", () => {
+    if (ownerReadingStats.open) showReadingStatsIn(ownerReadingStats.lastElementChild, "reader/api/reading_time/");
+  });
+  const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+  const COMMON_TIMEZONES = ["Asia/Taipei", "Asia/Tokyo", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Singapore", "Europe/London",
+                            "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
+
+  function limitStatusText(status) {
+    if (status.flightDay) return "閱讀時間限制：今天是飛機日，不受限制";
+    if (!status.enabled) return "閱讀時間限制：未啟用";
+    if (status.locked) {
+      return "閱讀時間限制：鎖定中，" + status.untilText + " 解鎖（" + (status.reason === "work" ? "上班額度用完" : "休息中") + "）";
+    }
+    return "閱讀時間限制：" + (status.extended ? "延長中，" : "") + "還可以讀 " + minutesText(status.remainingSeconds)
+      + "｜今天還能延長 " + status.extensionsLeft + " 次";
+  }
+
+  function labelledInput(text, input, unit) {
+    const label = element("label");
+    label.append(text + " ", input, unit ? " " + unit : "");
+    return label;
+  }
+
+  function numberInput(value, lowest, highest) {
+    const input = element("input");
+    input.type = "number";
+    input.min = lowest;
+    input.max = highest;
+    input.value = value;
+    input.style.width = "5em";
+    return input;
+  }
+
+  function timeInput(value) {
+    const input = element("input");
+    input.type = "time";
+    input.step = 300;
+    input.value = value;
+    return input;
+  }
+
+  // 一位用戶的閱讀時間限制設定表單
+  function limitForm(user) {
+    const settings = user.limitSettings;
+    const details = element("details");
+    details.open = usersWithLimitOpen.has(user.id);
+    details.addEventListener("toggle", () => details.open ? usersWithLimitOpen.add(user.id) : usersWithLimitOpen.delete(user.id));
+    details.append(element("summary", "small", "閱讀時間限制的設定"));
+    const enabled = element("input");
+    enabled.type = "checkbox";
+    enabled.checked = settings.enabled;
+    const timezone = element("input");
+    timezone.type = "text";
+    timezone.value = settings.timezone;
+    timezone.setAttribute("list", "timezones");
+    const days = WEEKDAY_LABELS.map((text, day) => {
+      const box = element("input");
+      box.type = "checkbox";
+      box.checked = settings.workDays.includes(day);
+      return box;
+    });
+    const workStart = timeInput(settings.workStart);
+    const workEnd = timeInput(settings.workEnd);
+    const workQuota = numberInput(settings.workQuotaMinutes, 0, 1440);
+    const readMinutes = numberInput(settings.readMinutes, 1, 1440);
+    const restMinutes = numberInput(settings.restMinutes, 1, 1440);
+    const idleSeconds = numberInput(settings.idleSeconds === null ? "" : settings.idleSeconds, 30, 3600);
+    idleSeconds.placeholder = "預設";
+    const extensionMinutes = numberInput(settings.extensionMinutes, 1, 120);
+    const extensionsPerDay = numberInput(settings.extensionsPerDay, 0, 50);
+
+    details.append(labelledInput("", enabled, "啟用"));
+    details.append(labelledInput("時區", timezone));
+    const dayRow = element("label", "", "上班的星期 ");
+    days.forEach((box, day) => dayRow.append(box, WEEKDAY_LABELS[day] + " "));
+    details.append(dayRow);
+    const hours = element("label", "", "上班時間 ");
+    hours.append(workStart, " 到 ", workEnd);
+    details.append(hours);
+    details.append(labelledInput("上班時間一天可以讀", workQuota, "分鐘"));
+    const rhythm = element("label", "", "其它時間連續讀 ");
+    rhythm.append(readMinutes, " 分鐘要休息 ", restMinutes, " 分鐘");
+    details.append(rhythm);
+    details.append(labelledInput("沒有翻頁超過", idleSeconds, "秒算人不在（留空用預設）"));
+    const extension = element("label", "", "鎖住時可以再讀 ");
+    extension.append(extensionMinutes, " 分鐘，一天 ", extensionsPerDay, " 次");
+    details.append(extension);
+    // 飛機日：這些日子（照上面的時區）整天不受限制，也可以離線閱讀。加減之後要按「儲存限制設定」才生效
+    let flightDays = [...settings.flightDays];
+    const flightRow = element("label", "", "飛機日 ");
+    const flightList = element("span");
+    const flightDate = element("input");
+    flightDate.type = "date";
+    const showFlightDays = () => flightList.replaceChildren(...flightDays.map(day => {
+      const remove = button(day + " ✕", () => {
+        flightDays = flightDays.filter(other => other !== day);
+        showFlightDays();
+      });
+      return remove;
+    }));
+    flightRow.append(flightList, " ", flightDate, " ", button("加入", () => {
+      if (!flightDate.value || flightDays.includes(flightDate.value)) return;
+      flightDays = [...flightDays, flightDate.value].sort();
+      showFlightDays();
+    }), "（整天不受限制，可以離線閱讀）");
+    showFlightDays();
+    details.append(flightRow);
+    const bar = element("div", "bar");
+    bar.append(button("儲存限制設定", () => post("api/users/" + user.id + "/limit/", {settings: {
+      enabled: enabled.checked,
+      timezone: timezone.value.trim(),
+      workDays: days.map((box, day) => box.checked ? day : -1).filter(day => day >= 0),
+      workStart: workStart.value,
+      workEnd: workEnd.value,
+      workQuotaMinutes: Number(workQuota.value),
+      readMinutes: Number(readMinutes.value),
+      restMinutes: Number(restMinutes.value),
+      idleSeconds: idleSeconds.value === "" ? null : Number(idleSeconds.value),
+      extensionMinutes: Number(extensionMinutes.value),
+      extensionsPerDay: Number(extensionsPerDay.value),
+      flightDays: flightDays,
+    }}, () => user.name + " 的限制設定已儲存")));
+    details.append(bar);
+    return details;
+  }
+
+  function minutesText(seconds) {
+    const minutes = Math.round(seconds / 60);
+    return minutes >= 60 ? Math.floor(minutes / 60) + " 小時 " + (minutes % 60) + " 分" : minutes + " 分";
+  }
+
+  function userCard(user, books) {
+    const card = element("div", user.enabled ? "user" : "user disabled");
+    card.append(element("div", "name", user.name + (user.enabled ? "" : "（已停用）")));
+    const link = new URL("../u/" + user.linkCode + "/", location.href).href;
+    const linkBar = element("div", "bar");
+    linkBar.append(element("span", "small", link));
+    linkBar.append(button("複製連結", async () => {
+      await navigator.clipboard.writeText(link);
+      showMessage("已複製 " + user.name + " 的連結", false);
+    }));
+    card.append(linkBar);
+    if (location.protocol !== "https:") {
+      card.append(element("div", "small", "這條連結沒有加密，只適合在自己的網路裡用；要給外面的人用，請先讓這個伺服器經 https 對外，再從那個網址開這一頁複製"));
+    }
+    card.append(element("div", "small", "看得到 " + user.visibleBookCount + " 本｜最後開啟 " + (user.lastSeenAt || "－")
+      + "｜最後閱讀 " + (user.lastReadAt || "－") + "｜建立 " + user.createdAt));
+    card.append(element("div", "small", "閱讀時間：今天 " + minutesText(user.readingSecondsToday)
+      + "｜近 7 天 " + minutesText(user.readingSecondsLastWeek)));
+    card.append(element("div", "small", limitStatusText(user.limitStatus)));
+    card.append(readingStatsDetails(user));
+    const actions = element("div", "bar");
+    actions.append(user.enabled
+      ? button("停用", () => post("api/users/" + user.id + "/disable/", {}, () => user.name + " 已停用"))
+      : button("啟用", () => post("api/users/" + user.id + "/enable/", {}, () => user.name + " 已啟用")));
+    actions.append(button("換連結", () => {
+      if (confirm("換一條新的連結給 " + user.name + "？舊的連結會立刻失效。")) {
+        post("api/users/" + user.id + "/relink/", {}, () => user.name + " 的連結已更換");
+      }
+    }));
+    card.append(actions);
+    const details = element("details");
+    details.open = usersWithBooksOpen.has(user.id);
+    details.addEventListener("toggle", () =>
+      details.open ? usersWithBooksOpen.add(user.id) : usersWithBooksOpen.delete(user.id));
+    details.append(element("summary", "small", "看得到的書"));
+    for (const book of books) {
+      const label = element("label");
+      const box = element("input");
+      box.type = "checkbox";
+      box.checked = !user.hiddenBookIds.includes(book.id);
+      box.addEventListener("change", () => post("api/users/" + user.id + "/book/", {bookId: book.id, visible: box.checked},
+        () => user.name + (box.checked ? " 看得到《" : " 看不到《") + book.title + "》"));
+      label.append(box, " " + book.title);
+      details.append(label);
+    }
+    card.append(details);
+    card.append(limitForm(user));
+    return card;
+  }
+
+  function fillTable(id, header, rows) {
+    const table = document.getElementById(id);
+    const lines = [];
+    if (header) {
+      const head = element("tr");
+      head.append(...header.map(text => element("th", "", text)));
+      lines.push(head);
+    }
+    for (const cells of rows) {
+      const row = element("tr");
+      row.append(...cells.map(cell => {
+        const node = element("td");
+        node.append(cell);
+        return node;
+      }));
+      lines.push(row);
+    }
+    table.replaceChildren(...lines);
+  }
+
+  const FIT_LABELS = {crop: "裁切填滿", fit: "完整顯示"};
+
+  // 正在拖移桌布時為 true；這段期間重新整理不重畫桌布區，免得拖到一半卡片被換掉
+  let wallpaperDragging = false;
+
+  function wallpaperIdsIn(gallery) {
+    return [...gallery.children].filter(card => card.dataset.wallpaperId).map(card => Number(card.dataset.wallpaperId));
+  }
+
+  // 拖移排序：按住把手，卡片浮起來跟著指標走；原本的位置留一個空位，指標移到哪張卡片上，空位就擠到那裡、
+  // 其它卡片讓開；放開時卡片落在空位，順序有變就存到伺服器。滑鼠與觸控都用同一套。
+  // 移動與放開聽的是整個視窗：卡片被搬動位置時，瀏覽器會收回元素對指標的捕捉，聽把手本身會收不到後面的事件。
+  const DRAG_SCROLL_EDGE_PX = 60;
+  const DRAG_SCROLL_STEP_PX = 24;
+
+  function makeWallpaperCardDraggable(card, handle) {
+    handle.addEventListener("pointerdown", event => {
+      if (wallpaperDragging) return;
+      event.preventDefault();
+      const gallery = card.parentElement;
+      const idsBefore = wallpaperIdsIn(gallery).join(",");
+      const box = card.getBoundingClientRect();
+      const grabX = event.clientX - box.left;
+      const grabY = event.clientY - box.top;
+      const space = element("div", "wallpaper space");
+      space.style.height = box.height + "px";
+      gallery.insertBefore(space, card);
+      wallpaperDragging = true;
+      card.classList.add("dragging");
+      card.style.width = box.width + "px";
+      card.style.left = box.left + "px";
+      card.style.top = box.top + "px";
+      const move = moveEvent => {
+        card.style.left = (moveEvent.clientX - grabX) + "px";
+        card.style.top = (moveEvent.clientY - grabY) + "px";
+        if (moveEvent.clientY < DRAG_SCROLL_EDGE_PX) window.scrollBy(0, -DRAG_SCROLL_STEP_PX);
+        if (moveEvent.clientY > window.innerHeight - DRAG_SCROLL_EDGE_PX) window.scrollBy(0, DRAG_SCROLL_STEP_PX);
+        // 浮起來的卡片不接指標事件，所以這裡拿到的是它底下的東西
+        const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+        const target = under && under.closest(".wallpaper");
+        if (!target || target === space || target.parentElement !== gallery) return;
+        const cards = [...gallery.children];
+        gallery.insertBefore(space, cards.indexOf(space) < cards.indexOf(target) ? target.nextSibling : target);
+      };
+      const drop = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", drop);
+        window.removeEventListener("pointercancel", drop);
+        gallery.insertBefore(card, space);
+        space.remove();
+        card.classList.remove("dragging");
+        card.style.width = card.style.left = card.style.top = "";
+        wallpaperDragging = false;
+        const ids = wallpaperIdsIn(gallery);
+        if (ids.join(",") !== idsBefore) post("api/wallpapers/order/", {ids}, () => "桌布順序已儲存");
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", drop);
+      window.addEventListener("pointercancel", drop);
+    });
+  }
+
+  // ---- 桌布的配置：休眠畫面的模式、固定圖與時段哪個先看、固定圖、各個時段
+  const SOURCE_LABELS = {fixed: "固定圖", slots: "時段"};
+  const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+  // 桌布的歸屬：0 是一般，1 起算是第幾個時段，這個值是不使用
+  const OFF_PLACEMENT = -1;
+  // 疊圖時可以設成透明的深淺：value 是它在配置的 transparentTones 裡是第幾個位元，grey 是它在預覽圖裡的灰階值
+  const TRANSPARENT_TONES = [{value: 3, name: "白", grey: 255}, {value: 2, name: "淺灰", grey: 170}, {value: 1, name: "深灰", grey: 85}];
+  // 伺服器上存著的配置，和頁面上正在改、還沒存的那一份；沒有在改時後者是 null
+  let wallpaperLayoutStored = null;
+  let wallpaperLayoutDraft = null;
+  // 配置那一區上次重抓時畫的內容（JSON 字串）；重抓回來的一樣就不重畫
+  let wallpaperLayoutAreaContentShown = "";
+
+  function placementLabel(placement) {
+    return placement === 0 ? "一般" : placement === OFF_PLACEMENT ? "不使用" : "時段 " + placement;
+  }
+
+  function slotTimeText(step, stepMinutes) {
+    const minutes = step * stepMinutes;
+    return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+  }
+
+  function shownNowText(shown) {
+    const count = shown.fileNames.length;
+    if (shown.by === "mode") return "目前的模式不顯示桌布";
+    if (shown.by === "fixed") return "固定圖 " + shown.fileNames[0];
+    if (shown.by === "slot") return "時段 " + shown.slot + "：" + count + " 張裡挑一張";
+    if (shown.by === "general") return "一般桌布：" + count + " 張裡挑一張";
+    return "沒有桌布可用";
+  }
+
+  function saveWallpaperLayout(layout, doneText) {
+    return post("api/wallpapers/layout/", {mode: layout.mode, sources: layout.sources, fixed: layout.fixed, slots: layout.slots,
+                                           transparentTones: layout.transparentTones}, () => doneText);
+  }
+
+  function wallpaperLayoutPanel(gallery) {
+    const layout = wallpaperLayoutDraft || gallery.layout;
+    const panel = document.createDocumentFragment();
+    // 改了任何一樣就把整份配置留在頁面上，按「儲存配置」才送出
+    const change = edit => {
+      wallpaperLayoutDraft = wallpaperLayoutDraft || JSON.parse(JSON.stringify(gallery.layout));
+      edit(wallpaperLayoutDraft);
+      renderWallpaperLayout(gallery);
+    };
+    panel.append(element("div", "small", "現在休眠會顯示：" + shownNowText(gallery.shownNow)));
+
+    const modeRow = element("div", "bar");
+    const modeSelect = element("select");
+    for (const mode of gallery.sleepScreenModes) {
+      const option = element("option", "", mode.name + (mode.showsWallpapers ? "" : "（不顯示桌布）"));
+      option.value = mode.value;
+      option.selected = mode.value === layout.mode;
+      modeSelect.append(option);
+    }
+    modeSelect.addEventListener("change", () => change(draft => { draft.mode = Number(modeSelect.value); }));
+    modeRow.append(element("span", "name", "休眠畫面"), modeSelect);
+    panel.append(modeRow);
+
+    const tonesRow = element("div", "bar");
+    tonesRow.append(element("span", "name", "疊圖時透明"));
+    for (const tone of TRANSPARENT_TONES) {
+      const box = element("input");
+      box.type = "checkbox";
+      box.checked = Boolean(layout.transparentTones & (1 << tone.value));
+      box.addEventListener("change", () => change(draft => { draft.transparentTones ^= 1 << tone.value; }));
+      const toneLabel = element("label");
+      toneLabel.append(box, tone.name);
+      tonesRow.append(toneLabel);
+    }
+    tonesRow.append(element("span", "small", "黑永遠不透明；只在桌布疊在目前畫面上時有用"));
+    panel.append(tonesRow);
+
+    const orderRow = element("div", "bar");
+    orderRow.append(element("span", "name", "先看哪個"));
+    layout.sources.forEach((source, index) => {
+      orderRow.append(element("span", "", (index + 1) + ". " + SOURCE_LABELS[source]));
+      if (index > 0) orderRow.append(button("移到最前", () => change(draft => { draft.sources.reverse(); })));
+    });
+    orderRow.append(element("span", "small", (layout.sources.length + 1) + ". 一般桌布（前面都沒有圖可用時）"));
+    panel.append(orderRow);
+
+    const fixedRow = element("div", "bar");
+    fixedRow.append(element("span", "name", "固定圖"), element("span", "", layout.fixed || "沒有"));
+    if (layout.fixed) fixedRow.append(button("取消固定", () => change(draft => { draft.fixed = ""; })));
+    else fixedRow.append(element("span", "small", "在下面的桌布按「設為固定」"));
+    panel.append(fixedRow);
+
+    layout.slots.forEach((slot, index) => {
+      const number = index + 1;
+      const row = element("div", "bar");
+      row.append(element("span", "name", "時段 " + number));
+      const days = element("span", "days");
+      DAY_LABELS.forEach((label, day) => {
+        const box = element("input");
+        box.type = "checkbox";
+        box.checked = Boolean(slot[0] & (1 << day));
+        box.addEventListener("change", () => change(draft => { draft.slots[index][0] ^= 1 << day; }));
+        const dayLabel = element("label");
+        dayLabel.append(box, label);
+        days.append(dayLabel);
+      });
+      row.append(days);
+      [1, 2].forEach(field => {
+        const select = element("select");
+        for (let step = 0; step <= 24 * 60 / gallery.slotStepMinutes; step += 1) {
+          const option = element("option", "", slotTimeText(step, gallery.slotStepMinutes));
+          option.value = step;
+          option.selected = step === slot[field];
+          select.append(option);
+        }
+        select.addEventListener("change", () => change(draft => { draft.slots[index][field] = Number(select.value); }));
+        row.append(field === 1 ? "從" : "到", select);
+      });
+      const count = gallery.wallpapers.filter(wallpaper => wallpaper.placement === number).length;
+      const isSet = slot[0] !== 0 && slot[1] !== slot[2];
+      row.append(element("span", "small", (isSet ? (slot[2] <= slot[1] ? "跨到隔天｜" : "") : "沒有設｜") + count + " 張"));
+      panel.append(row);
+    });
+
+    if (wallpaperLayoutDraft) {
+      const saveRow = element("div", "bar");
+      saveRow.append(
+        button("儲存配置", async () => {
+          if (await saveWallpaperLayout(wallpaperLayoutDraft, "配置已儲存")) {
+            wallpaperLayoutDraft = null;
+            await refresh();
+          }
+        }),
+        button("放棄修改", () => {
+          wallpaperLayoutDraft = null;
+          renderWallpaperLayout(gallery);
+        }),
+        element("span", "small", "有還沒儲存的修改"));
+      panel.append(saveRow);
+    }
+    return panel;
+  }
+
+  function renderWallpaperLayout(gallery) {
+    const area = document.getElementById("wallpaperLayout");
+    area.classList.toggle("changed", Boolean(wallpaperLayoutDraft));
+    area.replaceChildren(wallpaperLayoutPanel(gallery));
+  }
+
+  // ---- 疊在畫面上的預覽：底下是一頁範例文字，上面照裝置的畫法疊上桌布——白色的像素不畫，其它的像素蓋掉底下的
+  const OVERLAY_SAMPLE_TITLE = "範例頁";
+  const OVERLAY_SAMPLE_TEXT = "這一頁是預覽用的範例文字，內容沒有意義，只是把畫面填滿，讓你看桌布疊在正在讀的頁面上會是什麼樣子。" +
+    "圖裡白色的地方會透出底下的字，其它深淺的地方會蓋住它們。挑圖的時候可以留意：留白多的圖，字幾乎都還看得到；" +
+    "整張都有內容的圖，疊上去之後底下的字就看不到了。";
+  const OVERLAY_SAMPLE = {margin: 28, titleSize: 26, textSize: 22, lineHeight: 36, paragraphGap: 18};
+  // 預覽圖是四階灰；像素的灰階值和某一階差在這個數以內就算那一階
+  const OVERLAY_TONE_TOLERANCE = 5;
+
+  function drawSamplePage(context, width, height) {
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = "#000";
+    context.textBaseline = "top";
+    context.font = "bold " + OVERLAY_SAMPLE.titleSize + "px serif";
+    context.fillText(OVERLAY_SAMPLE_TITLE, OVERLAY_SAMPLE.margin, OVERLAY_SAMPLE.margin);
+    context.font = OVERLAY_SAMPLE.textSize + "px serif";
+    let y = OVERLAY_SAMPLE.margin + OVERLAY_SAMPLE.lineHeight + OVERLAY_SAMPLE.paragraphGap;
+    // 同一段文字一段接一段排到頁尾
+    while (y + OVERLAY_SAMPLE.lineHeight <= height - OVERLAY_SAMPLE.margin) {
+      let line = "　　";
+      for (const character of OVERLAY_SAMPLE_TEXT) {
+        if (context.measureText(line + character).width > width - 2 * OVERLAY_SAMPLE.margin) {
+          context.fillText(line, OVERLAY_SAMPLE.margin, y);
+          y += OVERLAY_SAMPLE.lineHeight;
+          line = "";
+          if (y + OVERLAY_SAMPLE.lineHeight > height - OVERLAY_SAMPLE.margin) return;
+        }
+        line += character;
+      }
+      context.fillText(line, OVERLAY_SAMPLE.margin, y);
+      y += OVERLAY_SAMPLE.lineHeight + OVERLAY_SAMPLE.paragraphGap;
+    }
+  }
+
+  async function showOverlayPreview(wallpaper, screen) {
+    const dialog = document.getElementById("overlayPreview");
+    const canvas = dialog.querySelector("canvas");
+    [canvas.width, canvas.height] = screen;
+    const context = canvas.getContext("2d", {willReadFrequently: true});
+    const image = new Image();
+    image.src = "wallpaper/" + wallpaper.id + "/preview/?v=" + wallpaper.version;
+    await image.decode();
+    // 先取桌布的像素，再畫範例頁，最後把桌布裡不是白色的像素寫上去
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const wallpaperPixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    drawSamplePage(context, canvas.width, canvas.height);
+    const page = context.getImageData(0, 0, canvas.width, canvas.height);
+    // 照頁面上現在的配置（含還沒儲存的修改）：設成透明的那幾階不畫
+    const transparentTones = (wallpaperLayoutDraft || wallpaperLayoutStored).transparentTones;
+    // 每個灰階值是不是透明，先算成一張表，下面每個像素查一次
+    const transparentOfGrey = new Uint8Array(256);
+    for (const tone of TRANSPARENT_TONES) {
+      if (!(transparentTones & (1 << tone.value))) continue;
+      for (let grey = Math.max(0, tone.grey - OVERLAY_TONE_TOLERANCE); grey <= Math.min(255, tone.grey + OVERLAY_TONE_TOLERANCE); grey += 1) {
+        transparentOfGrey[grey] = 1;
+      }
+    }
+    for (let at = 0; at < wallpaperPixels.length; at += 4) {
+      if (transparentOfGrey[wallpaperPixels[at]]) continue;
+      page.data[at] = page.data[at + 1] = page.data[at + 2] = wallpaperPixels[at];
+      page.data[at + 3] = 255;
+    }
+    context.putImageData(page, 0, 0);
+    dialog.showModal();
+  }
+  document.getElementById("overlayPreview").addEventListener("click", event => event.currentTarget.close());
+
+  function wallpaperCard(wallpaper, fitModes, slotCount, screen) {
+    const card = element("div", "wallpaper");
+    card.dataset.wallpaperId = wallpaper.id;
+    card.classList.toggle("fixed", wallpaper.fileName === wallpaperLayoutStored.fixed);
+    const handle = element("div", "handle");
+    handle.append("≡", element("span", "words", " 按住拖移排序"));
+    makeWallpaperCardDraggable(card, handle);
+    card.append(handle);
+    const preview = element("img");
+    preview.src = "wallpaper/" + wallpaper.id + "/preview/?v=" + wallpaper.version;
+    preview.alt = "";
+    preview.loading = "lazy";
+    // 窄螢幕上先是縮圖，點圖才放大並出現檔名與操作、再點收起；寬螢幕上一直都是展開的樣子
+    card.classList.toggle("open", wallpapersOpen.has(wallpaper.id));
+    preview.addEventListener("click", () =>
+      card.classList.toggle("open") ? wallpapersOpen.add(wallpaper.id) : wallpapersOpen.delete(wallpaper.id));
+    card.append(preview);
+    card.append(element("div", "small", wallpaper.fileName));
+    card.append(element("div", "small", (wallpaper.sizeBytes / 1024).toFixed(0) + " KB｜" + wallpaper.addedAt));
+    const bar = element("div", "bar");
+    const select = element("select");
+    for (const mode of fitModes) {
+      const option = element("option", "", FIT_LABELS[mode]);
+      option.value = mode;
+      option.selected = mode === wallpaper.fitMode;
+      select.append(option);
+    }
+    const dither = element("input");
+    dither.type = "checkbox";
+    dither.checked = wallpaper.dithered;
+    const ditherLabel = element("label", "small");
+    ditherLabel.append(dither, " 網點");
+    const convert = () => post("api/wallpapers/" + wallpaper.id + "/convert/",
+                               {fitMode: select.value, dithered: dither.checked}, () => "已重新轉檔");
+    select.addEventListener("change", convert);
+    dither.addEventListener("change", convert);
+    bar.append(select, ditherLabel, button("刪除", () => {
+      if (confirm("刪除 " + wallpaper.fileName + "？")) {
+        post("api/wallpapers/" + wallpaper.id + "/delete/", {}, () => "已刪除");
+      }
+    }));
+    card.append(bar);
+    const layoutBar = element("div", "bar");
+    const placementSelect = element("select");
+    for (const placement of [...Array(slotCount + 1).keys(), OFF_PLACEMENT]) {
+      const option = element("option", "", placementLabel(placement));
+      option.value = placement;
+      option.selected = placement === wallpaper.placement;
+      placementSelect.append(option);
+    }
+    placementSelect.addEventListener("change", () => post("api/wallpapers/" + wallpaper.id + "/placement/",
+      {placement: Number(placementSelect.value)}, result => "已歸到" + placementLabel(result.placement)));
+    const isFixed = wallpaper.fileName === wallpaperLayoutStored.fixed;
+    layoutBar.append(placementSelect, button(isFixed ? "取消固定" : "設為固定", () =>
+      saveWallpaperLayout({...wallpaperLayoutStored, fixed: isFixed ? "" : wallpaper.fileName},
+                          isFixed ? "已取消固定" : "已設為固定圖")),
+      button("疊圖預覽", () => showOverlayPreview(wallpaper, screen)));
+    card.append(layoutBar);
+    return card;
+  }
+
+  async function uploadWallpapers(files) {
+    let uploaded = 0;
+    for (const file of files) {
+      const query = new URLSearchParams({name: file.name, fit: document.getElementById("fit").value,
+                                         dither: document.getElementById("dither").checked ? "1" : "0"});
+      showMessage("上傳中：" + file.name, false);
+      try {
+        const response = await fetch("api/wallpapers/upload/?" + query, {method: "POST", headers: {"X-Pin": pinInput.value}, body: file});
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          showMessage(file.name + "：" + (result.error || ("失敗：HTTP " + response.status)), true);
+          break;
+        }
+        uploaded += 1;
+        showMessage("已上傳 " + uploaded + " 張", false);
+      } catch (error) {
+        showMessage(file.name + "：送出失敗：" + error, true);
+        break;
+      }
+    }
+    await refresh();
+    return uploaded;
+  }
+
+  async function refresh() {
+    try {
+      const [stateResponse, booksResponse, wallpapersResponse, usersResponse, importsResponse] =
+        await Promise.all([fetch("api/state/"), fetch("api/books/"), fetch("api/wallpapers/"), fetch("api/users/"),
+                           fetch("api/imports/")]);
+      const state = await stateResponse.json();
+      const shelf = await booksResponse.json();
+      const imports = await importsResponse.json();
+      // 沒有設 PIN 的伺服器不用填 PIN，那一格不顯示
+      document.getElementById("pinField").hidden = !state.system.pinRequired;
+      // 正在改書名或作者時不重畫收下來的檔，不然打到一半的字會被清掉
+      const stagedArea = document.getElementById("staged");
+      if (!stagedArea.contains(document.activeElement)) stagedArea.replaceChildren(...imports.staged.map(stagedCard));
+      const gallery = await wallpapersResponse.json();
+      wallpaperLayoutStored = gallery.layout;
+      // 正在改配置（有還沒儲存的修改、或正停在那一區的某個欄位上）時不重畫那一區；
+      // 那一區畫的東西（配置、現在會顯示什麼、每張桌布的歸屬）和上次畫的一樣時也不重畫
+      const layoutAreaContent = JSON.stringify([gallery.layout, gallery.shownNow, gallery.wallpapers.map(wallpaper => wallpaper.placement)]);
+      if (!wallpaperLayoutDraft && !document.getElementById("wallpaperLayout").contains(document.activeElement) &&
+          layoutAreaContent !== wallpaperLayoutAreaContentShown) {
+        renderWallpaperLayout(gallery);
+        wallpaperLayoutAreaContentShown = layoutAreaContent;
+      }
+      if (!wallpaperDragging) {
+        document.getElementById("wallpapers").replaceChildren(
+          ...gallery.wallpapers.map(wallpaper => wallpaperCard(wallpaper, gallery.fitModes, gallery.slotCount, gallery.screen)));
+      }
+      document.getElementById("screen").textContent = "轉成 " + gallery.screen[0] + "×" + gallery.screen[1] + "、四階灰";
+      const userList = await usersResponse.json();
+      // 正在用戶區裡填東西時不重畫這一區，不然打到一半的內容會被清掉
+      const usersArea = document.getElementById("users");
+      if (!usersArea.contains(document.activeElement)) {
+        usersArea.replaceChildren(...userList.users.map(user => userCard(user, shelf.books)));
+      }
+
+      document.getElementById("books").replaceChildren(...bookGrid(shelf.books));
+      fillTable("devices", ["裝置", "書庫", "閱讀記錄", "最後同步", "第一次出現"], state.devices.map(device =>
+        [device.deviceCode, device.libraryCode, device.readingCode, device.lastSyncAt || "－", device.firstSeenAt]));
+      fillTable("system", null, [
+        ["版本", state.system.buildTag],
+        ["伺服器時間", state.system.now],
+        ["啟動時間", state.system.processStartedAt],
+        ["資料庫大小", megabytes(state.system.dbBytes)],
+        ["書架版本", String(state.system.shelfVersion)],
+      ]);
+      // 字型補充檔：書裡用到、閱讀器的字型檔沒有收的字。補得了的直接把字列出來，補不了的列字碼（那些字畫不出來）
+      const supplements = state.fontSupplements;
+      const codeText = code => "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+      document.getElementById("fontSupplements").replaceChildren(
+        element("div", "", "版本 " + supplements.version + "｜補充檔裡有 " + supplements.codepoints.length + " 個字"),
+        element("div", "", supplements.codepoints.map(code => String.fromCodePoint(code)).join(" ")),
+        element("div", "", "補不了的（每一套字型都沒有）" + supplements.unavailableCodepoints.length + " 個" +
+                           (supplements.unavailableCodepoints.length ? "：" + supplements.unavailableCodepoints.map(codeText).join(" ") : "")));
+      const carrierInput = document.getElementById("carrierCode");
+      if (document.activeElement !== carrierInput) carrierInput.value = state.invoiceCarrier;
+      if (readFailureShown) showMessage("", false);
+    } catch (error) {
+      showMessage("讀取失敗：" + error, true);
+      readFailureShown = true;
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refresh, REFRESH_SECONDS * 1000);
+  }
+
+  document.getElementById("carrier").addEventListener("submit", async event => {
+    event.preventDefault();
+    const carrierInput = document.getElementById("carrierCode");
+    carrierInput.blur();
+    await post("api/invoice_carrier/", {code: carrierInput.value},
+      saved => saved.invoiceCarrier ? "發票載具條碼已儲存：" + saved.invoiceCarrier : "發票載具條碼已清掉");
+  });
+
+  document.getElementById("timezones").replaceChildren(...COMMON_TIMEZONES.map(name => {
+    const option = element("option");
+    option.value = name;
+    return option;
+  }));
+
+  document.getElementById("addUser").addEventListener("submit", async event => {
+    event.preventDefault();
+    const nameInput = document.getElementById("userName");
+    const result = await post("api/users/add/", {name: nameInput.value}, created => "已建立用戶 " + created.name);
+    if (result) nameInput.value = "";
+  });
+
+  document.getElementById("upload").addEventListener("submit", async event => {
+    event.preventDefault();
+    const imageInput = document.getElementById("image");
+    if (await uploadWallpapers(Array.from(imageInput.files))) imageInput.value = "";
+  });
+
+  refresh();
+</script>
+</body>
+</html>

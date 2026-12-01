@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="sepia">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="小說">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="app_icon_192.png">
+<link rel="apple-touch-icon" href="app_icon_180.png">
+<title>閱讀</title>
+<style>
+  :root { --page-padding: 20px; --footer-height: 1.6rem; --text-size: 19px; --line-height: 1.8;
+          --text-font: system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+          --paper: #f4ecd8; --ink: #3b2f1e; --faint: #8a7c66; --panel: #fbf6e9; --line: #d9cdb2; --accent: #8a4b00; }
+  html[data-theme="white"] { --paper: #ffffff; --ink: #1a1a1a; --faint: #888; --panel: #fff; --line: #ddd; --accent: #0a58ca; }
+  html[data-theme="dark"] { --paper: #111111; --ink: #c9c9c9; --faint: #777; --panel: #1c1c1c; --line: #333; --accent: #7fb2ff; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+               font-family: system-ui, sans-serif; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+  #viewport { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px);
+              bottom: calc(var(--footer-height) + env(safe-area-inset-bottom, 0px));
+              padding: 14px var(--page-padding) 0; overflow: hidden; box-sizing: border-box; }
+  #content { height: 100%; column-fill: auto; font-family: var(--text-font); font-size: var(--text-size); line-height: var(--line-height);
+             overflow-wrap: anywhere; user-select: none; -webkit-user-select: none; }
+  /* 直書：字由上到下、行由右到左。寬度要固定，一頁一欄才會往下排（見 layOutPagesAndShow） */
+  body.vertical #content { writing-mode: vertical-rl; width: 100%; }
+  body.scroll #viewport { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  body.scroll #content { height: auto; padding-bottom: 3em; }
+  #content p { margin: 0; text-indent: 2em; }
+  #content h1, #content h2, #content h3 { font-size: 1.25em; line-height: 1.4; margin: 0 0 1em; text-align: center; break-after: avoid; }
+  #content img { display: block; max-width: 100%; max-height: var(--image-height, 80vh); margin: 0 auto; object-fit: contain; break-inside: avoid; }
+  #footer { position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px); height: var(--footer-height);
+            padding: 0 var(--page-padding); display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+            font-size: 0.75rem; color: var(--faint); box-sizing: border-box; }
+  #footer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #footerPlace { flex: none; }
+  .bar { position: fixed; left: 0; right: 0; background: var(--panel); border: 0 solid var(--line); display: flex; align-items: center;
+         gap: 0.6rem; padding: 0.6rem 0.8rem; box-sizing: border-box; z-index: 2; }
+  #topBar { top: 0; padding-top: calc(0.6rem + env(safe-area-inset-top, 0px)); border-bottom-width: 1px; }
+  #bottomBar { bottom: 0; padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px)); border-top-width: 1px; justify-content: space-between; }
+  .bar a, .bar button, .sheet button { font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px;
+                                       padding: 0.45rem 0.8rem; text-decoration: none; }
+  #bookTitle { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  #contents { position: fixed; inset: 0; background: var(--panel); z-index: 3; display: flex; flex-direction: column; }
+  #contents header { display: flex; align-items: center; gap: 0.6rem; padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.8rem 0.6rem;
+                     border-bottom: 1px solid var(--line); }
+  #contents header .tabs { flex: 1; display: flex; gap: 0.4rem; }
+  #contents header button { font: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0.45rem 0.8rem; color: var(--ink); }
+  #contents header button.chosen { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .pane { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0.4rem 0.8rem calc(1rem + env(safe-area-inset-bottom, 0px)); }
+  .pane summary { padding: 0.6rem 0; font-weight: 600; }
+  .pane button.entry { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: none; border: 0;
+                       border-bottom: 1px solid var(--line); padding: 0.65rem 0.4rem; }
+  .pane button.entry.current { color: var(--accent); font-weight: 600; }
+  .pane .where { display: block; font-size: 0.8rem; color: var(--faint); }
+  .pane .bookmark { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+  .pane .bookmark button.entry { border-bottom: 0; flex: 1; min-width: 0; }
+  .pane .bookmark button.remove { font: inherit; flex: none; background: none; border: 0; color: var(--faint); padding: 0 0.8rem; }
+  .pane .empty { color: var(--faint); padding: 1rem 0.4rem; }
+  #searchForm { display: flex; gap: 0.5rem; padding: 0.4rem 0; }
+  #searchForm input { flex: 1; min-width: 0; font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px;
+                      background: var(--paper); color: var(--ink); }
+  #searchForm button { font: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0.45rem 0.8rem; color: var(--ink); }
+  mark { background: #ffd54a; color: #000; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); z-index: 3;
+           padding: 0.8rem 0.9rem calc(0.9rem + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; max-height: 85%; overflow-y: auto; }
+  .sheet .row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap; }
+  .sheet .row .name { width: 4.5em; flex: none; color: var(--faint); font-size: 0.9rem; }
+  .sheet .row .value { min-width: 3em; text-align: center; }
+  .sheet button.chosen { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .sheet .close { margin-left: auto; }
+  #notice { position: fixed; left: 50%; bottom: 4rem; transform: translateX(-50%); background: rgba(0, 0, 0, 0.78); color: #fff;
+            padding: 0.5rem 0.9rem; border-radius: 6px; font-size: 0.9rem; z-index: 4; max-width: 80%; text-align: center; }
+  #lock { position: fixed; inset: 0; z-index: 5; background: var(--paper); display: flex; align-items: center; justify-content: center;
+          text-align: center; padding: 1.5rem; box-sizing: border-box; }
+  #lock h2 { font-size: 1.2rem; margin: 0 0 0.8rem; }
+  #lock p { margin: 0.4rem 0; }
+  #lockCountdown { font-size: 2rem; font-variant-numeric: tabular-nums; }
+  #lock button, #lock a { display: inline-block; margin: 1rem 0.3rem 0; font: inherit; color: var(--ink); background: none;
+                          border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.9rem; text-decoration: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="content"></div></div>
+<div id="footer"><span id="footerChapter"></span><span id="footerPlace"></span></div>
+
+<div id="topBar" class="bar" hidden>
+  <a href="./">書架</a>
+  <span id="bookTitle"></span>
+  <button id="addBookmark" type="button">加書籤</button>
+  <button id="toggleFullScreen" type="button">全螢幕</button>
+</div>
+<div id="bottomBar" class="bar" hidden>
+  <button id="previousChapter" type="button">上一章</button>
+  <button id="openContents" type="button">目錄</button>
+  <button id="openSettings" type="button">設定</button>
+  <button id="nextChapter" type="button">下一章</button>
+</div>
+
+<div id="contents" hidden>
+  <header>
+    <span class="tabs">
+      <button type="button" data-tab="chapters">目錄</button>
+      <button type="button" data-tab="bookmarks">書籤</button>
+      <button type="button" data-tab="search">搜尋</button>
+    </span>
+    <button id="closeContents" type="button">關閉</button>
+  </header>
+  <div id="contentsList" class="pane" data-pane="chapters"></div>
+  <div id="bookmarkList" class="pane" data-pane="bookmarks" hidden></div>
+  <div id="searchPane" class="pane" data-pane="search" hidden>
+    <form id="searchForm"><input id="searchText" type="search" autocomplete="off" placeholder="在這本書裡找，至少兩個字"><button type="submit">找</button></form>
+    <div id="searchResults"></div>
+  </div>
+</div>
+
+<div id="settings" class="sheet" hidden>
+  <div class="row"><strong>設定</strong><button id="closeSettings" class="close" type="button">完成</button></div>
+  <div class="row"><span class="name">字級</span>
+    <button type="button" data-step="textSize" data-amount="-1">小</button><span class="value" id="textSizeValue"></span>
+    <button type="button" data-step="textSize" data-amount="1">大</button></div>
+  <div class="row"><span class="name">行距</span>
+    <button type="button" data-step="lineHeight" data-amount="-0.1">窄</button><span class="value" id="lineHeightValue"></span>
+    <button type="button" data-step="lineHeight" data-amount="0.1">寬</button></div>
+  <div class="row"><span class="name">邊距</span>
+    <button type="button" data-step="margin" data-amount="-4">窄</button><span class="value" id="marginValue"></span>
+    <button type="button" data-step="margin" data-amount="4">寬</button></div>
+  <div class="row"><span class="name">字型</span>
+    <button type="button" data-choice="font" data-value="sans">黑體</button>
+    <button type="button" data-choice="font" data-value="serif">明體</button>
+    <button type="button" data-choice="font" data-value="kai">楷體</button></div>
+  <div class="row"><span class="name">主題</span>
+    <button type="button" data-choice="theme" data-value="auto">跟隨系統</button>
+    <button type="button" data-choice="theme" data-value="white">白</button>
+    <button type="button" data-choice="theme" data-value="sepia">米黃</button>
+    <button type="button" data-choice="theme" data-value="dark">深色</button></div>
+  <div class="row"><span class="name">排版</span>
+    <button type="button" data-choice="writing" data-value="horizontal">橫書</button>
+    <button type="button" data-choice="writing" data-value="vertical">直書</button></div>
+  <div class="row"><span class="name">翻頁</span>
+    <button type="button" data-choice="mode" data-value="paged">左右翻頁</button>
+    <button type="button" data-choice="mode" data-value="scroll">上下捲動</button></div>
+</div>
+<div id="lock" hidden>
+  <div>
+    <h2 id="lockTitle"></h2>
+    <p id="lockText"></p>
+    <p id="lockCountdown"></p>
+    <button id="extendReading" type="button"></button>
+    <a href="./">回書架</a>
+  </div>
+</div>
+<div id="notice" hidden></div>
+
+<script>
+  // 點畫面左右兩側各佔這個比例的寬度時翻頁，中間是開關選單
+  const EDGE_ZONE_RATIO = 0.3;
+  // 手指橫向移動超過這個距離算滑動翻頁
+  const SWIPE_DISTANCE = 40;
+  // 停在一個位置這麼久之後才把位置存到伺服器
+  const SAVE_DELAY_MS = 1500;
+  const NOTICE_MS = 2000;
+  // 內文一行最寬這麼多像素；畫面比它寬時兩邊多留白
+  const MAX_TEXT_WIDTH = 760;
+  // 上下捲動時點一下捲過畫面高度的這個比例
+  const SCROLL_STEP_RATIO = 0.9;
+  // 排版設定存在這台裝置的瀏覽器裡，不存伺服器
+  // 照閱讀時間限制還可以讀的時間剩這麼少時，提醒一次
+  const LIMIT_WARNING_SECONDS = 300;
+  const SETTINGS_KEY = "reader.settings";
+  const DEFAULT_SETTINGS = {textSize: 19, lineHeight: 1.8, margin: 20, font: "sans", theme: "auto", mode: "paged",
+                            writing: "horizontal"};
+  // 直書時相鄰兩頁之間空這麼多像素；要不小於畫面上緣的留白，前一頁的結尾才不會露出來
+  const VERTICAL_PAGE_GAP = 28;
+  const SETTING_LIMITS = {textSize: [14, 34], lineHeight: [1.3, 2.6], margin: [8, 60]};
+  const FONT_FAMILIES = {
+    sans: 'system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif',
+    serif: '"Noto Serif TC", "Songti TC", "PMingLiU", "MingLiU", serif',
+    kai: '"BiauKai", "Kaiti TC", "DFKai-SB", "標楷體", "KaiTi", serif',
+  };
+
+  const viewport = document.getElementById("viewport");
+  const content = document.getElementById("content");
+  const bookId = Number(new URLSearchParams(location.search).get("book"));
+
+  let settings = loadSettings();
+  let book = null;
+  // 目前所在：第幾冊（volumes 的索引）、第幾個 spine 項目、這一項的第幾頁與總頁數
+  let volumeIndex = 0;
+  let spine = 0;
+  let page = 0;
+  let pageCount = 1;
+  let pageStep = 1;
+  // 讀到這一項的哪裡（0 到 1）。翻頁或捲動時更新；重新排版時照它找回位置，本身不因為排版而改變
+  let placeFraction = 0;
+  // 目前畫面的第一個字是這一項的第幾個字（從 0 起算）；這一項沒有字（只有圖）時是 null。
+  // 數法和閱讀器裝置相同，所以換裝置、換字級之後能用它找回同一處，比 placeFraction 準
+  let placeTextOffset = null;
+  // 重新排版時要找回的那個字。只在翻頁、捲動、開章時更新；重新排版不改它，
+  // 不然每排一次就改成那一頁的開頭，連續調幾次字級位置會一步步往前跑
+  let anchorTextOffset = null;
+  // 重新排版時由程式移動了捲動位置；接下來那一次捲動事件不是讀者捲的，不能拿來更新 anchorTextOffset
+  let scrolledByLayout = false;
+  let loading = false;
+  let saveTimer = null;
+  let noticeTimer = null;
+  let lastSwipeAt = 0;
+  // 伺服器最後一次說的閱讀時間限制狀況；沒有啟用限制時只有 enabled: false
+  let limit = {enabled: false};
+  let lockTimer = null;
+  // 因為被鎖住而沒開成的那一項（openSpineItem 的參數）；解鎖之後接著開
+  let openBlockedByLock = null;
+  let warnedLimitIsNear = false;
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function loadSettings() {
+    try {
+      return {...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")};
+    } catch (error) {
+      return {...DEFAULT_SETTINGS};
+    }
+  }
+
+  // 直書：字由上到下、行由右到左，往左翻是下一頁
+  function isVerticalWriting() {
+    return settings.writing === "vertical";
+  }
+
+  // 直書只有翻頁，沒有捲動
+  function isScrollMode() {
+    return settings.mode === "scroll" && !isVerticalWriting();
+  }
+
+  // 把設定套到畫面上（顏色、字、捲動或翻頁），並更新設定面板上的數值與選中的鈕；不重新排版
+  function applySettingsToPageAndPanel() {
+    const root = document.documentElement;
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = settings.theme === "auto" ? (systemDark ? "dark" : "sepia") : settings.theme;
+    root.style.setProperty("--text-size", settings.textSize + "px");
+    root.style.setProperty("--line-height", String(settings.lineHeight));
+    root.style.setProperty("--text-font", FONT_FAMILIES[settings.font]);
+    document.body.classList.toggle("scroll", isScrollMode());
+    document.body.classList.toggle("vertical", isVerticalWriting());
+    document.getElementById("textSizeValue").textContent = settings.textSize;
+    document.getElementById("lineHeightValue").textContent = settings.lineHeight.toFixed(1);
+    document.getElementById("marginValue").textContent = settings.margin;
+    for (const choice of document.querySelectorAll("[data-choice]")) {
+      choice.classList.toggle("chosen", settings[choice.dataset.choice] === choice.dataset.value);
+    }
+  }
+
+  // 改一項設定：存起來、套到畫面，並重新排版停在原本讀到的地方
+  function changeSettingAndKeepPlace(name, value) {
+    const fraction = book ? fractionNow() : 0;
+    settings = {...settings, [name]: value};
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    applySettingsToPageAndPanel();
+    if (book) layOutPagesAndShow(fraction, anchorTextOffset);
+  }
+
+  function showNotice(text) {
+    const notice = document.getElementById("notice");
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, NOTICE_MS);
+  }
+
+  function currentVolume() {
+    return book.volumes[volumeIndex];
+  }
+
+  function isLockShown() {
+    return !document.getElementById("lock").hidden;
+  }
+
+  function countdownText(milliseconds) {
+    const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+    const pad = number => String(number).padStart(2, "0");
+    return (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "") + pad(Math.floor(seconds % 3600 / 60)) + ":" + pad(seconds % 60);
+  }
+
+  // 記下伺服器說的閱讀時間限制狀況，並照它蓋上或拿掉鎖定畫面；快到上限時提醒一次
+  function applyLimitAndShowOrHideLock(newLimit) {
+    limit = newLimit || {enabled: false};
+    const lock = document.getElementById("lock");
+    clearInterval(lockTimer);
+    if (!limit.enabled || !limit.locked) {
+      const wasLocked = !lock.hidden;
+      lock.hidden = true;
+      if (limit.enabled && !limit.extended && limit.remainingSeconds <= LIMIT_WARNING_SECONDS && !warnedLimitIsNear) {
+        warnedLimitIsNear = true;
+        showNotice("再 " + Math.max(1, Math.ceil(limit.remainingSeconds / 60)) + " 分鐘就要休息了");
+      }
+      if (!limit.enabled || limit.remainingSeconds > LIMIT_WARNING_SECONDS) warnedLimitIsNear = false;
+      if (wasLocked && openBlockedByLock) {
+        const blocked = openBlockedByLock;
+        openBlockedByLock = null;
+        openSpineItem(...blocked);
+      }
+      return;
+    }
+    setBarsShown(false);
+    document.getElementById("contents").hidden = true;
+    document.getElementById("settings").hidden = true;
+    document.getElementById("lockTitle").textContent = limit.reason === "work" ? "上班時間的閱讀額度用完了" : "讀很久了，休息一下";
+    document.getElementById("lockText").textContent = limit.untilText + " 可以繼續（" + limit.timezone + "）";
+    const extend = document.getElementById("extendReading");
+    extend.hidden = limit.extensionsLeft <= 0;
+    extend.textContent = "再讀 " + limit.extensionMinutes + " 分鐘（今天還有 " + limit.extensionsLeft + " 次）";
+    const showCountdown = () => {
+      const left = limit.until - Date.now();
+      document.getElementById("lockCountdown").textContent = countdownText(left);
+      if (left <= 0) {
+        clearInterval(lockTimer);
+        askLimitAndApply();
+      }
+    };
+    lock.hidden = false;
+    showCountdown();
+    lockTimer = setInterval(showCountdown, 1000);
+  }
+
+  async function askLimitAndApply() {
+    try {
+      const response = await fetch("api/limit/");
+      if (response.ok) applyLimitAndShowOrHideLock(await response.json());
+    } catch (error) {
+      showNotice("連不上伺服器，稍後再試");
+    }
+  }
+
+  async function useOneExtensionAndApply() {
+    try {
+      const response = await fetch("api/limit/extend/", {method: "POST"});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || ("HTTP " + response.status));
+      applyLimitAndShowOrHideLock(result);
+    } catch (error) {
+      showNotice("沒有延長成功：" + error.message);
+      askLimitAndApply();
+    }
+  }
+
+  // 章名：這個 spine 項目在目錄裡的名字；沒有列在目錄裡的（封面、書名頁）用它前面最近的一章，都沒有就空白
+  function chapterTitleOf(volume, spineIndex) {
+    const earlier = volume.chapters.filter(chapter => chapter.spine <= spineIndex);
+    return earlier.length ? earlier[earlier.length - 1].title : "";
+  }
+
+  function fractionNow() {
+    return placeFraction;
+  }
+
+  // 翻到某一頁之後記下位置：取那一頁的中間，換算成別的頁數時才不會因為四捨五入掉到前一頁
+  function rememberPlaceOfPage() {
+    placeFraction = (page + 0.5) / pageCount;
+  }
+
+  // 這一項讀到的比例，算到目前畫面的結尾（用來顯示進度）
+  function fractionReadNow() {
+    if (isScrollMode()) return Math.min(1, (viewport.scrollTop + viewport.clientHeight) / Math.max(1, content.scrollHeight));
+    return (page + 1) / pageCount;
+  }
+
+  function codepointCount(text) {
+    return /[\uD800-\uDBFF]/.test(text) ? Array.from(text).length : text.length;
+  }
+
+  // 內文的每個文字節點，以及它的第一個字是這一項的第幾個字
+  function textNodesWithOffsets() {
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const entries = [];
+    let start = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      entries.push({node: node, start: start, visible: /\S/.test(node.nodeValue)});
+      start += codepointCount(node.nodeValue);
+    }
+    return entries;
+  }
+
+  // 文字節點裡第 index 個字元在畫面上的位置；這個字元沒有被畫出來（例如被收掉的空白）時是 null
+  function rectangleOfCharacter(node, index) {
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + 1);
+    const rectangles = range.getClientRects();
+    return rectangles.length ? rectangles[0] : null;
+  }
+
+  // 這個位置在目前畫面之前（已經翻過去、或捲過去了）
+  function isBeforeView(rectangle) {
+    const view = viewport.getBoundingClientRect();
+    if (!rectangle) return true;
+    // 捲動時前面的內容在上面；直書翻頁時前面的頁也在上面（一頁一欄往下排）；橫書翻頁時在左邊
+    return isScrollMode() || isVerticalWriting() ? rectangle.bottom <= view.top + 1 : rectangle.right <= view.left + 1;
+  }
+
+  // 目前畫面的第一個字是這一項的第幾個字；這一項沒有字時是 null
+  function textOffsetAtStartOfView() {
+    const entries = textNodesWithOffsets().filter(entry => entry.visible);
+    if (!entries.length) return null;
+    const lastVisibleIndex = text => text.length - 1 - (text.length - text.trimEnd().length);
+    // 文字的先後和畫面上的先後一致，所以可以對半找：先找第一個「結尾不在畫面之前」的節點
+    let low = 0;
+    let high = entries.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const text = entries[middle].node.nodeValue;
+      if (isBeforeView(rectangleOfCharacter(entries[middle].node, lastVisibleIndex(text)))) low = middle + 1;
+      else high = middle;
+    }
+    const entry = entries[low];
+    const text = entry.node.nodeValue;
+    // 再在那個節點裡找第一個不在畫面之前的字
+    let first = 0;
+    let last = lastVisibleIndex(text);
+    while (first < last) {
+      const middle = (first + last) >> 1;
+      if (isBeforeView(rectangleOfCharacter(entry.node, middle))) first = middle + 1;
+      else last = middle;
+    }
+    return entry.start + codepointCount(text.slice(0, first));
+  }
+
+  // 這一項的第 textOffset 個字在畫面上的位置；那個字沒有被畫出來時往後找最近一個有畫出來的，找不到時是 null
+  function rectangleOfTextOffset(textOffset) {
+    const entries = textNodesWithOffsets();
+    let entryIndex = entries.findIndex(entry => textOffset < entry.start + codepointCount(entry.node.nodeValue));
+    if (entryIndex < 0) return null;
+    let index = Array.from(entries[entryIndex].node.nodeValue).slice(0, textOffset - entries[entryIndex].start).join("").length;
+    for (; entryIndex < entries.length; entryIndex += 1, index = 0) {
+      const node = entries[entryIndex].node;
+      for (; index < node.nodeValue.length; index += 1) {
+        const rectangle = rectangleOfCharacter(node, index);
+        if (rectangle) return rectangle;
+      }
+    }
+    return null;
+  }
+
+  // 依畫面大小排版成一欄一頁，並算出總頁數；排完之後停在第 textOffset 個字所在的地方，
+  // 沒有給 textOffset（或那裡沒有字）時停在 fraction 的位置
+  function layOutPagesAndShow(fraction, textOffset = null) {
+    placeFraction = fraction;
+    const padding = Math.max(settings.margin, (window.innerWidth - MAX_TEXT_WIDTH) / 2);
+    document.documentElement.style.setProperty("--page-padding", padding + "px");
+    document.documentElement.style.setProperty("--image-height", Math.floor(viewport.clientHeight * 0.9) + "px");
+    content.style.transform = "none";
+    if (isScrollMode()) {
+      content.style.columnWidth = "";
+      content.style.columnGap = "";
+      page = 0;
+      pageCount = 1;
+      scrolledByLayout = true;
+      viewport.scrollTop = fraction * content.scrollHeight;
+      const target = textOffset === null ? null : rectangleOfTextOffset(textOffset);
+      if (target) viewport.scrollTop += target.top - viewport.getBoundingClientRect().top - parseFloat(getComputedStyle(viewport).paddingTop);
+      showPlace();
+      return;
+    }
+    viewport.scrollTop = 0;
+    // 一頁是一欄。橫書的欄往右排，一欄寬是畫面的寬；直書的欄往下排，一欄長是畫面的高
+    const vertical = isVerticalWriting();
+    const viewStyle = getComputedStyle(viewport);
+    const pageLength = vertical ? viewport.clientHeight - parseFloat(viewStyle.paddingTop) - parseFloat(viewStyle.paddingBottom)
+                                : viewport.clientWidth - 2 * padding;
+    const gap = vertical ? VERTICAL_PAGE_GAP : 2 * padding;
+    content.style.columnWidth = pageLength + "px";
+    content.style.columnGap = gap + "px";
+    pageStep = pageLength + gap;
+    pageCount = Math.max(1, Math.round(((vertical ? content.scrollHeight : content.scrollWidth) + gap) / pageStep));
+    page = Math.min(pageCount - 1, Math.max(0, Math.floor(fraction * pageCount + 1e-6)));
+    const target = textOffset === null ? null : rectangleOfTextOffset(textOffset);
+    if (target) {
+      const contentBox = content.getBoundingClientRect();
+      const along = vertical ? target.top - contentBox.top : target.left - contentBox.left;
+      page = Math.min(pageCount - 1, Math.max(0, Math.floor(along / pageStep + 1e-6)));
+      rememberPlaceOfPage();
+    }
+    showPlace();
+  }
+
+  function showPlace() {
+    if (!isScrollMode()) {
+      content.style.transform = (isVerticalWriting() ? "translateY(" : "translateX(") + (-page * pageStep) + "px)";
+    }
+    const volume = currentVolume();
+    const chapterTitle = chapterTitleOf(volume, spine);
+    document.getElementById("footerChapter").textContent = volume.title + (chapterTitle ? "｜" + chapterTitle : "");
+    const inBook = (volumeIndex + (spine + fractionReadNow()) / volume.spineCount) / book.volumes.length;
+    const inChapter = isScrollMode() ? Math.round(fractionReadNow() * 100) + "%" : (page + 1) + "/" + pageCount;
+    document.getElementById("footerPlace").textContent = inChapter + "　" + (inBook * 100).toFixed(1) + "%";
+    placeTextOffset = textOffsetAtStartOfView();
+  }
+
+  function savePositionSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(savePosition, SAVE_DELAY_MS);
+  }
+
+  function savePosition() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!book) return;
+    // keepalive 讓分頁被關掉或切到背景時這個請求仍然送得出去
+    fetch("api/progress/", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
+                            body: JSON.stringify({volumeId: currentVolume().id, spine: spine, fraction: fractionNow(),
+                                                  textOffset: placeTextOffset})})
+      .then(response => response.ok ? response.json() : null)
+      .then(result => { if (result && result.limit) applyLimitAndShowOrHideLock(result.limit); })
+      .catch(() => showNotice("閱讀位置沒有存到，請檢查網路"));
+  }
+
+  // 載入一個 spine 項目並停在 fraction 的位置；有給 textOffset 時改停在第 textOffset 個字所在的地方；
+  // atEnd 為 true 時停在最後一頁
+  async function openSpineItem(targetVolumeIndex, targetSpine, fraction, atEnd, textOffset = null) {
+    if (loading) return;
+    loading = true;
+    try {
+      const volume = book.volumes[targetVolumeIndex];
+      const response = await fetch("api/chapter/" + volume.id + "/" + targetSpine + "/");
+      const chapter = await response.json().catch(() => ({}));
+      if (response.status === 403 && chapter.limit) {
+        openBlockedByLock = [targetVolumeIndex, targetSpine, fraction, atEnd, textOffset];
+        applyLimitAndShowOrHideLock(chapter.limit);
+        return;
+      }
+      if (!response.ok) throw new Error(chapter.error || ("HTTP " + response.status));
+      volumeIndex = targetVolumeIndex;
+      spine = targetSpine;
+      content.innerHTML = chapter.html;
+      await Promise.all(Array.from(content.querySelectorAll("img")).map(image =>
+        image.complete ? null : new Promise(resolve => { image.onload = image.onerror = resolve; })));
+      layOutPagesAndShow(atEnd ? 1 : fraction, atEnd ? null : textOffset);
+      anchorTextOffset = atEnd || textOffset === null ? placeTextOffset : textOffset;
+      savePositionSoon();
+    } catch (error) {
+      showNotice("讀不到這一章：" + error.message);
+    } finally {
+      loading = false;
+    }
+  }
+
+  // 一冊開頭要從哪一項讀起：目錄裡的第一章；這一冊沒有目錄時從第 0 項
+  function firstChapterSpineOf(volume) {
+    return volume.chapters.length ? volume.chapters[0].spine : 0;
+  }
+
+  function openNextSpineItem() {
+    if (spine + 1 < currentVolume().spineCount) {
+      openSpineItem(volumeIndex, spine + 1, 0, false);
+    } else if (volumeIndex + 1 < book.volumes.length) {
+      showNotice("接著讀 " + book.volumes[volumeIndex + 1].title);
+      openSpineItem(volumeIndex + 1, firstChapterSpineOf(book.volumes[volumeIndex + 1]), 0, false);
+    } else {
+      showNotice("已經是最後一頁");
+    }
+  }
+
+  function openPreviousSpineItem(atEnd) {
+    if (spine > 0) {
+      openSpineItem(volumeIndex, spine - 1, 0, atEnd);
+    } else if (volumeIndex > 0) {
+      openSpineItem(volumeIndex - 1, book.volumes[volumeIndex - 1].spineCount - 1, 0, atEnd);
+    } else {
+      showNotice("已經是第一頁");
+    }
+  }
+
+  // 上下捲動時的翻頁：還沒到這一項的頭或尾就捲一段，到了就換上一項或下一項
+  function scrollOrOpenNeighbour(direction) {
+    const atEnd = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+    if (direction > 0 && atEnd) {
+      openNextSpineItem();
+    } else if (direction < 0 && viewport.scrollTop <= 0) {
+      openPreviousSpineItem(true);
+    } else {
+      viewport.scrollBy({top: direction * viewport.clientHeight * SCROLL_STEP_RATIO, behavior: "smooth"});
+    }
+  }
+
+  // 畫面右邊（點右側、右方向鍵、把右邊的頁拉進來）是往後翻（1）還是往前翻（-1）：橫書往後，直書往前
+  function directionOfRightSide() {
+    return isVerticalWriting() ? -1 : 1;
+  }
+
+  function turnPage(direction) {
+    if (loading || isLockShown()) return;
+    if (isScrollMode()) {
+      scrollOrOpenNeighbour(direction);
+    } else if (direction > 0 && page + 1 < pageCount) {
+      page += 1;
+      rememberPlaceOfPage();
+      showPlace();
+      anchorTextOffset = placeTextOffset;
+      savePositionSoon();
+    } else if (direction < 0 && page > 0) {
+      page -= 1;
+      rememberPlaceOfPage();
+      showPlace();
+      anchorTextOffset = placeTextOffset;
+      savePositionSoon();
+    } else if (direction > 0) {
+      openNextSpineItem();
+    } else {
+      openPreviousSpineItem(true);
+    }
+  }
+
+  function setBarsShown(shown) {
+    document.getElementById("topBar").hidden = !shown;
+    document.getElementById("bottomBar").hidden = !shown;
+  }
+
+  function areBarsShown() {
+    return !document.getElementById("topBar").hidden;
+  }
+
+  function fillContentsAndShow() {
+    const list = document.getElementById("contentsList");
+    list.replaceChildren(...book.volumes.map((volume, index) => {
+      const details = element("details");
+      details.open = index === volumeIndex;
+      details.append(element("summary", "", volume.title));
+      const currentChapterSpine = index === volumeIndex
+        ? Math.max(-1, ...volume.chapters.filter(chapter => chapter.spine <= spine).map(chapter => chapter.spine)) : -1;
+      for (const chapter of volume.chapters) {
+        const row = element("button", chapter.spine === currentChapterSpine ? "entry current" : "entry", chapter.title);
+        row.type = "button";
+        row.addEventListener("click", () => {
+          document.getElementById("contents").hidden = true;
+          setBarsShown(false);
+          openSpineItem(index, chapter.spine, 0, false);
+        });
+        details.append(row);
+      }
+      return details;
+    }));
+    document.getElementById("contents").hidden = false;
+    showPanelTab("chapters");
+    const current = list.querySelector("button.current");
+    if (current) current.scrollIntoView({block: "center"});
+  }
+
+  // 面板上三個分頁（目錄、書籤、搜尋）切到其中一個；切到書籤時重新讀一次清單
+  function showPanelTab(name) {
+    for (const tab of document.querySelectorAll("[data-tab]")) tab.classList.toggle("chosen", tab.dataset.tab === name);
+    for (const pane of document.querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== name;
+    if (name === "bookmarks") loadBookmarksAndShow();
+    if (name === "search") document.getElementById("searchText").focus();
+  }
+
+  function closePanelAndBars() {
+    document.getElementById("contents").hidden = true;
+    setBarsShown(false);
+  }
+
+  // 目前畫面開頭的一小段字，給書籤辨認用；找不到就用章名
+  function textAtStartOfView() {
+    const view = viewport.getBoundingClientRect();
+    const blocks = Array.from(content.querySelectorAll("p, h1, h2, h3, li, blockquote"));
+    const rectangles = blocks.map(block => block.getBoundingClientRect());
+    const inView = rectangle => rectangle.right > view.left && rectangle.left < view.right && rectangle.bottom > view.top && rectangle.top < view.bottom;
+    const startsInView = rectangle => inView(rectangle) && rectangle.left >= view.left - 1 && rectangle.top >= view.top - 1;
+    let index = rectangles.findIndex(startsInView);
+    if (index < 0) index = rectangles.findIndex(inView);
+    const text = index < 0 ? "" : blocks.slice(index, index + 3).map(block => block.textContent.trim()).join(" ");
+    return (text || chapterTitleOf(currentVolume(), spine)).slice(0, 60);
+  }
+
+  async function addBookmarkHere() {
+    try {
+      const response = await fetch("api/bookmark/", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({volumeId: currentVolume().id, spine: spine, fraction: fractionNow(), excerpt: textAtStartOfView()})});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      showNotice("已加書籤");
+    } catch (error) {
+      showNotice("書籤沒有加成功：" + error.message);
+    }
+    setBarsShown(false);
+  }
+
+  async function loadBookmarksAndShow() {
+    const list = document.getElementById("bookmarkList");
+    try {
+      const response = await fetch("api/bookmarks/" + bookId + "/");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const bookmarks = (await response.json()).bookmarks;
+      if (!bookmarks.length) {
+        list.replaceChildren(element("div", "empty", "還沒有書籤。點畫面中間，再按上方的「加書籤」。"));
+        return;
+      }
+      list.replaceChildren(...bookmarks.map(bookmark => {
+        const row = element("div", "bookmark");
+        const open = element("button", "entry");
+        open.type = "button";
+        open.append(element("span", "where", bookmark.volumeTitle + (bookmark.chapterTitle ? "｜" + bookmark.chapterTitle : "")),
+                    bookmark.excerpt || "（沒有文字）");
+        open.addEventListener("click", () => {
+          closePanelAndBars();
+          openSpineItem(book.volumes.findIndex(volume => volume.id === bookmark.volumeId), bookmark.spine, bookmark.fraction, false);
+        });
+        const remove = element("button", "remove", "刪除");
+        remove.type = "button";
+        remove.addEventListener("click", async () => {
+          await fetch("api/bookmark/" + bookmark.id + "/delete/", {method: "POST"});
+          loadBookmarksAndShow();
+        });
+        row.append(open, remove);
+        return row;
+      }));
+    } catch (error) {
+      list.replaceChildren(element("div", "empty", "讀不到書籤：" + error.message));
+    }
+  }
+
+  // 在目前這一項的內文裡，把第 occurrence 次出現的 query 標出來，並翻到它所在的那一頁；找不到就留在原處
+  function markOccurrenceAndShowItsPage(query, occurrence) {
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    let seen = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let found = node.nodeValue.indexOf(query); found >= 0; found = node.nodeValue.indexOf(query, found + query.length)) {
+        if (seen < occurrence) {
+          seen += 1;
+          continue;
+        }
+        const range = document.createRange();
+        range.setStart(node, found);
+        range.setEnd(node, found + query.length);
+        const mark = document.createElement("mark");
+        range.surroundContents(mark);
+        if (isScrollMode()) {
+          mark.scrollIntoView({block: "center"});
+        } else {
+          const offsetInContent = mark.getBoundingClientRect().left - content.getBoundingClientRect().left;
+          page = Math.min(pageCount - 1, Math.max(0, Math.floor(offsetInContent / pageStep + 1e-6)));
+          rememberPlaceOfPage();
+          showPlace();
+          anchorTextOffset = placeTextOffset;
+        }
+        savePositionSoon();
+        return;
+      }
+    }
+  }
+
+  async function searchBookAndShowResults(query) {
+    const results = document.getElementById("searchResults");
+    results.replaceChildren(element("div", "empty", "搜尋中…"));
+    try {
+      const response = await fetch("api/search/" + bookId + "/?q=" + encodeURIComponent(query));
+      const found = await response.json();
+      if (!response.ok) throw new Error(found.error || ("HTTP " + response.status));
+      if (!found.results.length) {
+        results.replaceChildren(element("div", "empty", "找不到「" + found.query + "」"));
+        return;
+      }
+      const rows = found.results.map(result => {
+        const row = element("button", "entry");
+        row.type = "button";
+        row.append(element("span", "where", result.volumeTitle + (result.chapterTitle ? "｜" + result.chapterTitle : "")),
+                   result.before, element("mark", "", found.query), result.after);
+        row.addEventListener("click", async () => {
+          closePanelAndBars();
+          await openSpineItem(book.volumes.findIndex(volume => volume.id === result.volumeId), result.spine, result.fraction, false);
+          markOccurrenceAndShowItsPage(found.query, result.occurrence);
+        });
+        return row;
+      });
+      const summary = element("div", "empty", found.truncated ? "只列出前 " + rows.length + " 處，請多打幾個字縮小範圍" : "共 " + rows.length + " 處");
+      results.replaceChildren(summary, ...rows);
+    } catch (error) {
+      results.replaceChildren(element("div", "empty", "搜尋失敗：" + error.message));
+    }
+  }
+
+  viewport.addEventListener("click", event => {
+    // 滑動結束時瀏覽器還會補一個點擊，不能再算一次
+    if (Date.now() - lastSwipeAt < 400) return;
+    if (!document.getElementById("settings").hidden) {
+      document.getElementById("settings").hidden = true;
+      return;
+    }
+    if (areBarsShown()) {
+      setBarsShown(false);
+      return;
+    }
+    const ratio = event.clientX / window.innerWidth;
+    if (ratio < EDGE_ZONE_RATIO) turnPage(-directionOfRightSide());
+    else if (ratio > 1 - EDGE_ZONE_RATIO) turnPage(directionOfRightSide());
+    else setBarsShown(true);
+  });
+
+  let touchStart = null;
+  viewport.addEventListener("touchstart", event => {
+    touchStart = event.touches.length === 1 ? {x: event.touches[0].clientX, y: event.touches[0].clientY} : null;
+  }, {passive: true});
+  viewport.addEventListener("touchend", event => {
+    if (!touchStart) return;
+    const moved = {x: event.changedTouches[0].clientX - touchStart.x, y: event.changedTouches[0].clientY - touchStart.y};
+    touchStart = null;
+    if (Math.abs(moved.x) < SWIPE_DISTANCE || Math.abs(moved.x) < Math.abs(moved.y)) return;
+    lastSwipeAt = Date.now();
+    setBarsShown(false);
+    // 手指往左滑是把右邊的那一頁拉進來
+    turnPage(moved.x < 0 ? directionOfRightSide() : -directionOfRightSide());
+  }, {passive: true});
+  viewport.addEventListener("scroll", () => {
+    if (!isScrollMode() || !book || loading) return;
+    if (scrolledByLayout) {
+      scrolledByLayout = false;
+      return;
+    }
+    // 捲到底時記成 1（這一項的結尾），換回左右翻頁才會停在最後一頁
+    const atBottom = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+    placeFraction = atBottom ? 1 : viewport.scrollTop / Math.max(1, content.scrollHeight);
+    showPlace();
+    anchorTextOffset = placeTextOffset;
+    savePositionSoon();
+  }, {passive: true});
+
+  document.addEventListener("keydown", event => {
+    if (!document.getElementById("contents").hidden) {
+      if (event.key === "Escape") document.getElementById("contents").hidden = true;
+      return;
+    }
+    if (["ArrowDown", "PageDown", " "].includes(event.key)) {
+      event.preventDefault();
+      turnPage(1);
+    } else if (["ArrowUp", "PageUp"].includes(event.key)) {
+      event.preventDefault();
+      turnPage(-1);
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      turnPage(event.key === "ArrowRight" ? directionOfRightSide() : -directionOfRightSide());
+    }
+  });
+
+  document.getElementById("openContents").addEventListener("click", fillContentsAndShow);
+  document.getElementById("closeContents").addEventListener("click", () => { document.getElementById("contents").hidden = true; });
+  document.getElementById("nextChapter").addEventListener("click", openNextSpineItem);
+  document.getElementById("previousChapter").addEventListener("click", () => openPreviousSpineItem(false));
+  document.getElementById("extendReading").addEventListener("click", useOneExtensionAndApply);
+  document.getElementById("addBookmark").addEventListener("click", addBookmarkHere);
+  for (const tab of document.querySelectorAll("[data-tab]")) tab.addEventListener("click", () => showPanelTab(tab.dataset.tab));
+  document.getElementById("searchForm").addEventListener("submit", event => {
+    event.preventDefault();
+    searchBookAndShowResults(document.getElementById("searchText").value);
+  });
+  document.getElementById("openSettings").addEventListener("click", () => {
+    setBarsShown(false);
+    document.getElementById("settings").hidden = false;
+  });
+  document.getElementById("closeSettings").addEventListener("click", () => { document.getElementById("settings").hidden = true; });
+  for (const stepButton of document.querySelectorAll("[data-step]")) {
+    stepButton.addEventListener("click", () => {
+      const name = stepButton.dataset.step;
+      const [lowest, highest] = SETTING_LIMITS[name];
+      const stepped = Math.min(highest, Math.max(lowest, settings[name] + Number(stepButton.dataset.amount)));
+      changeSettingAndKeepPlace(name, Math.round(stepped * 10) / 10);
+    });
+  }
+  for (const choice of document.querySelectorAll("[data-choice]")) {
+    choice.addEventListener("click", () => changeSettingAndKeepPlace(choice.dataset.choice, choice.dataset.value));
+  }
+
+  const fullScreenButton = document.getElementById("toggleFullScreen");
+  // 有些瀏覽器（iPhone 的 Safari）沒有全螢幕這個功能，那裡不顯示這顆鈕
+  fullScreenButton.hidden = !document.documentElement.requestFullscreen;
+  fullScreenButton.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+    setBarsShown(false);
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (book) layOutPagesAndShow(fractionNow(), anchorTextOffset); }, 150);
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applySettingsToPageAndPanel);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && saveTimer) savePosition();
+  });
+
+  async function openBook() {
+    try {
+      const response = await fetch("api/book/" + bookId + "/");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      book = await response.json();
+    } catch (error) {
+      showNotice("讀不到這本書：" + error.message);
+      setBarsShown(true);
+      return;
+    }
+    document.title = book.title;
+    document.getElementById("bookTitle").textContent = book.title;
+    limit = book.limit;
+    const position = book.position;
+    const positionVolumeIndex = position ? book.volumes.findIndex(volume => volume.id === position.volumeId) : -1;
+    if (positionVolumeIndex >= 0) {
+      const knownSpine = position.spine < book.volumes[positionVolumeIndex].spineCount;
+      openSpineItem(positionVolumeIndex, knownSpine ? position.spine : book.volumes[positionVolumeIndex].spineCount - 1, position.fraction, false,
+                    knownSpine && position.textOffset !== null ? position.textOffset : null);
+    } else {
+      openSpineItem(0, 0, 0, false);
+    }
+  }
+
+  // 離線閱讀由 service worker（sw.js）負責；連上網路時請它把離線時留下的閱讀位置與閱讀的時刻補傳
+  if ("serviceWorker" in navigator) {
+    const sendWhatWasKeptOffline = () => navigator.serviceWorker.ready.then(
+      registration => registration.active.postMessage("sendWhatWasKeptOffline"));
+    navigator.serviceWorker.register("sw.js").then(sendWhatWasKeptOffline).catch(() => {});
+    window.addEventListener("online", sendWhatWasKeptOffline);
+  }
+
+  applySettingsToPageAndPanel();
+  openBook();
+</script>
+</body>
+</html>
