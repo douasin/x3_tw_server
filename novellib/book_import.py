@@ -23,6 +23,8 @@ KIND_OF_SUFFIX = {".epub": "epub", ".txt": "txt"}
 STAGING_ID_PATTERN = re.compile(r"^[0-9a-f]{16}$")
 # 說明裡列出前幾個章名，讓人看得出章切得對不對
 FIRST_CHAPTER_TITLES_SHOWN = 8
+# 放進書架時改成不壓縮存放的圖檔
+IMAGE_SUFFIXES_STORED_UNCOMPRESSED = (".jpg", ".jpeg", ".png")
 
 
 def suffix_of(file_name):
@@ -96,10 +98,49 @@ def remove_staged_file(staging_id):
     description_path_of(staging_id).unlink()
 
 
+def is_compressed_image_entry(entry):
+    return entry.compress_type != zipfile.ZIP_STORED and suffix_of(entry.filename) in IMAGE_SUFFIXES_STORED_UNCOMPRESSED
+
+
+def write_epub_copy_with_images_stored_uncompressed(source_path, target):
+    """把 source_path 這個 EPUB 寫成 target：項目、順序、內容都相同，只有圖改成不壓縮存放。
+    寫完讀回來逐項比對；寫不出來或比對不符時丟 ValueError（target 可能留著寫到一半的檔）。"""
+    with zipfile.ZipFile(source_path) as source:
+        entries = source.infolist()
+        with zipfile.ZipFile(target, "w") as copy:
+            for entry in entries:
+                copied = zipfile.ZipInfo(entry.filename, entry.date_time)
+                copied.create_system = entry.create_system
+                copied.external_attr = entry.external_attr
+                compression = zipfile.ZIP_STORED if is_compressed_image_entry(entry) else entry.compress_type
+                copy.writestr(copied, source.read(entry), compress_type=compression,
+                              compresslevel=9 if compression == zipfile.ZIP_DEFLATED else None)
+        with zipfile.ZipFile(target) as copy:
+            if [entry.filename for entry in copy.infolist()] != [entry.filename for entry in entries]:
+                raise ValueError("項目和原檔不同")
+            if any(copy.read(copied) != source.read(entry) for copied, entry in zip(copy.infolist(), entries)):
+                raise ValueError("內容和原檔不同")
+
+
+def copy_epub_to_shelf_with_images_stored_uncompressed(source_path, target):
+    """把收下的 EPUB 放到 target。裡面壓縮存放的圖改成不壓縮：閱讀器解開一個壓縮的項目要一整塊連續的記憶體，
+    從封面做首頁縮圖時常常沒有，不壓縮的圖讀取時不需要。其它內容不變。
+    沒有壓縮的圖、或這個檔的結構改寫不了（例如有加密的項目）時，照原樣複製。"""
+    with zipfile.ZipFile(source_path) as source:
+        images_to_store = [entry for entry in source.infolist() if is_compressed_image_entry(entry)]
+    if images_to_store:
+        try:
+            write_epub_copy_with_images_stored_uncompressed(source_path, target)
+            return
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, RuntimeError, OSError, ValueError):
+            target.unlink(missing_ok=True)
+    shutil.copyfile(source_path, target)
+
+
 def write_volume_file(staged_path, kind, target, title, author):
-    """把收下的檔做成書架上的一個書檔：EPUB 照原樣複製，文字檔切章後做成 EPUB。"""
+    """把收下的檔做成書架上的一個書檔：EPUB 複製過去（圖改成不壓縮存放），文字檔切章後做成 EPUB。"""
     if kind == "epub":
-        shutil.copyfile(staged_path, target)
+        copy_epub_to_shelf_with_images_stored_uncompressed(staged_path, target)
         return
     chapters = txt_book.split_into_chapters(txt_book.decode_text(staged_path.read_bytes()))
     txt_book.build_epub(target, title, author, chapters)
